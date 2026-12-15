@@ -125,6 +125,49 @@ export const api = {
     revoke: (projectId: string, keyId: string) =>
       request<void>(`/projects/${projectId}/keys/${keyId}`, { method: 'DELETE' }),
   },
+  access: {
+    get: (projectId: string) =>
+      request<import('./types').ProjectAccess>(`/projects/${projectId}/access`),
+    updateMember: (
+      projectId: string,
+      memberId: string,
+      permissions: import('./types').ProjectPermissionInput
+    ) => request<import('./types').ProjectMember>(`/projects/${projectId}/members/${memberId}`, {
+      method: 'PUT',
+      body: JSON.stringify(permissions),
+    }),
+    removeMember: (projectId: string, memberId: string) =>
+      request<void>(`/projects/${projectId}/members/${memberId}`, { method: 'DELETE' }),
+  },
+  security: {
+    get: (projectId: string) =>
+      request<import('./types').ProjectSecuritySettings>(`/projects/${projectId}/security`),
+    update: (
+      projectId: string,
+      settings: Omit<import('./types').ProjectSecuritySettings, 'configured' | 'configured_at'>
+    ) => request<import('./types').ProjectSecuritySettings>(`/projects/${projectId}/security`, {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  },
+  invitations: {
+    list: (orgId: string) =>
+      request<import('./types').WorkspaceInvitation[]>(`/orgs/${orgId}/invitations`),
+    create: (
+      orgId: string,
+      data: { email: string; project_id?: string; permissions: import('./types').ProjectPermissionInput }
+    ) => request<import('./types').WorkspaceInvitation>(`/orgs/${orgId}/invitations`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+    revoke: (orgId: string, invitationId: string) =>
+      request<void>(`/orgs/${orgId}/invitations/${invitationId}`, { method: 'DELETE' }),
+    accept: (token: string) =>
+      request<import('./types').ProjectCapabilities>('/invitations/accept', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      }),
+  },
   deviceAuth: {
     inspect: (user_code: string) =>
       request<import('./types').DeviceAuthRequest>(

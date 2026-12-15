@@ -1,5 +1,8 @@
 # GuideKit Backend — Phase 1
 
+Security architecture and rollout decisions are recorded in
+[`docs/decisions/0001-backend-security-hardening.md`](../docs/decisions/0001-backend-security-hardening.md).
+
 Database foundation, unified auth (dashboard + VS Code extension device-code
 login), and project/key provisioning for GuideKit.
 
@@ -40,7 +43,12 @@ cp .env.example .env
 | Variable | Required | Where | Purpose |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | ✅ (for DB work) | `.env` | Neon connection string, e.g. `postgresql+psycopg://USER:PASSWORD@HOST:5432/guidekit?sslmode=require` |
+| `RUNTIME_DATABASE_URL` | ✅ (staging/prod) | secret store | Separate `NOBYPASSRLS` runtime login URL |
 | `SECRET_KEY` | ✅ (prod) | `.env` | JWT signing secret (`python -c "import secrets; print(secrets.token_urlsafe(64))"`) |
+| `RATE_LIMIT_PEPPER` | ✅ (staging/prod) | secret store | Separate HMAC key for network-prefix rate buckets |
+| `TURNSTILE_SECRET_KEY` / `TURNSTILE_SITE_KEY` | ✅ (staging/prod) | Cloudflare | Anonymous browser verification |
+| `R2_ENDPOINT_URL` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | ✅ (staging/prod) | secret store | Private document and manifest storage |
+| `TRUSTED_EDGE_ONLY` | `true` outside dev | environment | Reject requests missing edge markers; Azure must also restrict ingress to Cloudflare IP ranges |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | – | `.env` | Access-token lifetime (default 15) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | – | `.env` | Refresh-token lifetime (default 30) |
 | `DEVICE_CODE_EXPIRE_SECONDS` | – | `.env` | Device-code lifetime (default 600) |
@@ -88,11 +96,10 @@ connection is required.
   the migration runner must execute a multi-statement DDL script (with `DO`
   blocks and `$$`-quoted function bodies) in one shot. `asyncpg` cannot run
   multiple statements per call; `psycopg`'s simple-query path can.
-- **RLS & the SDK path:** the SDK verification endpoint uses a service-role
-  session that issues `SET LOCAL row_security = off` (see
-  `app/db/session.py`). This requires the app's DB role to own the tables —
-  true by default in Neon when the same role runs `init_db.py`. For a hardened
-  multi-role deployment, create a dedicated `service_role` with `BYPASSRLS`.
+- **RLS & the SDK path:** dashboard and runtime use separate `NOBYPASSRLS`
+  login roles. Dashboard requests set `app.current_developer_id`; public SDK
+  requests set `app.current_project_id`. Application code never disables row
+  security, and tenant tables use `FORCE ROW LEVEL SECURITY`.
 - The legacy nullable `password_hash` column remains for schema compatibility,
   but the application exposes no password routes. Clerk
   Google OAuth is the only account identity path.

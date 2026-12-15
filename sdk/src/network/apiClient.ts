@@ -12,10 +12,18 @@ import {
 export class GuideKitApiClient {
   private baseUrl: string;
   private apiKey: string;
+  private runtimeToken?: string;
+  private runtimeTokenExpiresAt = 0;
+  private turnstileTokenProvider?: (ticket: string, siteKey?: string) => Promise<string>;
 
-  constructor(apiKey: string, baseUrl: string = __GUIDEKIT_DEFAULT_API_URL__) {
+  constructor(
+    apiKey: string,
+    baseUrl: string = __GUIDEKIT_DEFAULT_API_URL__,
+    turnstileTokenProvider?: (ticket: string, siteKey?: string) => Promise<string>,
+  ) {
     this.apiKey = apiKey;
     this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.turnstileTokenProvider = turnstileTokenProvider;
   }
 
   public setApiKey(apiKey: string) {
@@ -26,6 +34,109 @@ export class GuideKitApiClient {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
   }
 
+  private getTokenStorageKey(): string {
+    return `guidekit_sdk_token_${this.apiKey}`;
+  }
+
+  private async getRuntimeToken(): Promise<string> {
+    if (this.runtimeToken && Date.now() < this.runtimeTokenExpiresAt - 30_000) {
+      return this.runtimeToken;
+    }
+    try {
+      const cachedRaw = sessionStorage.getItem(this.getTokenStorageKey());
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw) as { token?: string; expiresAt?: number };
+        if (cached.token && typeof cached.expiresAt === "number" && Date.now() < cached.expiresAt - 30_000) {
+          this.runtimeToken = cached.token;
+          this.runtimeTokenExpiresAt = cached.expiresAt;
+          return cached.token;
+        }
+      }
+    } catch {
+      // Ignore storage read errors.
+    }
+    const challenge = await fetch(`${this.baseUrl}/sdk/challenge-ticket`, {
+      method: "POST",
+      headers: { "X-GuideKit-Key": this.apiKey },
+    });
+    if (!challenge.ok) {
+      throw new Error(`Visitor verification could not start (${challenge.status})`);
+    }
+    const challengeBody = await challenge.json() as {
+      ticket: string;
+      turnstile_site_key?: string | null;
+    };
+    let turnstileToken: string;
+    if (this.turnstileTokenProvider) {
+      turnstileToken = await this.turnstileTokenProvider(
+        challengeBody.ticket,
+        challengeBody.turnstile_site_key || undefined,
+      );
+    } else if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+      turnstileToken = "dev-bypass";
+    } else {
+      throw new Error("GuideKit visitor verification is not configured");
+    }
+    const session = await fetch(`${this.baseUrl}/sdk/session`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-GuideKit-Key": this.apiKey,
+      },
+      body: JSON.stringify({
+        ticket: challengeBody.ticket,
+        turnstile_token: turnstileToken,
+      }),
+    });
+    if (!session.ok) {
+      throw new Error(`Visitor verification failed (${session.status})`);
+    }
+    const sessionBody = await session.json() as { session_token: string; expires_at: string };
+    this.runtimeToken = sessionBody.session_token;
+    this.runtimeTokenExpiresAt = Date.parse(sessionBody.expires_at);
+    try {
+      sessionStorage.setItem(
+        this.getTokenStorageKey(),
+        JSON.stringify({ token: this.runtimeToken, expiresAt: this.runtimeTokenExpiresAt }),
+      );
+    } catch {
+      // Ignore storage quota errors.
+    }
+    return this.runtimeToken;
+  }
+
+  private async runtimeHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
+    try {
+      return {
+        ...extra,
+        Authorization: `Bearer ${await this.getRuntimeToken()}`,
+      };
+    } catch (err) {
+      if (
+        typeof location !== "undefined" &&
+        (location.hostname === "localhost" || location.hostname === "127.0.0.1")
+      ) {
+        return {
+          ...extra,
+          "X-GuideKit-Key": this.apiKey,
+        };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Synchronously read cached manifest from localStorage if present
+   */
+  public getCachedManifest(): ManifestOut | null {
+    try {
+      const cachedRaw = localStorage.getItem(`guidekit_manifest_data_${this.apiKey}`);
+      return cachedRaw ? (JSON.parse(cachedRaw) as ManifestOut) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Fetch manifest with ETag caching
    */
@@ -34,16 +145,15 @@ export class GuideKitApiClient {
     const dataKey = `guidekit_manifest_data_${this.apiKey}`;
     const cachedEtag = localStorage.getItem(etagKey);
 
-    const headers: Record<string, string> = {
-      "X-GuideKit-Key": this.apiKey,
-    };
-    if (cachedEtag) {
-      headers["If-None-Match"] = cachedEtag;
-    }
-
     try {
+      const headers = await this.runtimeHeaders();
+      if (cachedEtag) {
+        headers["If-None-Match"] = cachedEtag;
+      }
+
       const res = await fetch(`${this.baseUrl}/sdk/manifest`, {
         method: "GET",
+        cache: "no-cache",
         headers,
       });
 
@@ -89,10 +199,9 @@ export class GuideKitApiClient {
   }): Promise<SDKChatResponse> {
     const res = await fetch(`${this.baseUrl}/sdk/chat`, {
       method: "POST",
-      headers: {
+      headers: await this.runtimeHeaders({
         "Content-Type": "application/json",
-        "X-GuideKit-Key": this.apiKey,
-      },
+      }),
       body: JSON.stringify({
         visitor_id: params.visitorId,
         session_id: params.sessionId,
@@ -123,10 +232,9 @@ export class GuideKitApiClient {
   }): Promise<SDKHealResponse> {
     const res = await fetch(`${this.baseUrl}/sdk/heal`, {
       method: "POST",
-      headers: {
+      headers: await this.runtimeHeaders({
         "Content-Type": "application/json",
-        "X-GuideKit-Key": this.apiKey,
-      },
+      }),
       body: JSON.stringify({
         step_id: params.stepId,
         page_path: params.pagePath,
@@ -157,10 +265,9 @@ export class GuideKitApiClient {
     try {
       await fetch(`${this.baseUrl}/sdk/events`, {
         method: "POST",
-        headers: {
+        headers: await this.runtimeHeaders({
           "Content-Type": "application/json",
-          "X-GuideKit-Key": this.apiKey,
-        },
+        }),
         body: JSON.stringify({
           session_id: batch.sessionId,
           tour_events: batch.tourEvents,

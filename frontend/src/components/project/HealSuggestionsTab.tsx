@@ -1,11 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Activity, Hash, Clock, MapPin, Sparkles, CheckCircle2 } from 'lucide-react'
+import { Activity, Hash, Clock, MapPin, CheckCircle2 } from 'lucide-react'
 import { api } from '@/lib/api'
-import { Badge } from '@/components/ui/Badge'
-import { HoldButton } from '@/components/ui/HoldButton'
-import { FuseButton } from '@/components/ui/FuseButton'
 import { Skeleton } from '@heroui/react/skeleton'
 import { Alert } from '@heroui/react/alert'
 import { toast } from '@heroui/react/toast'
@@ -71,7 +68,7 @@ export function HealSuggestionsTab({ projectId }: HealSuggestionsTabProps) {
 
 
       {/* Filter Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex gap-2 overflow-x-auto border-b border-[var(--line)] pb-1">
         {filterTabs.map((tab) => {
           const isActive = filter === tab.id
           const count =
@@ -83,17 +80,15 @@ export function HealSuggestionsTab({ projectId }: HealSuggestionsTabProps) {
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-t-lg transition-colors border-b-2 -mb-[1px] ${isActive
-                ? 'border-[#52a9ff]/[0.5] text-[#75bbef] bg-[#171c25]'
-                : 'border-transparent text-[#8d97a8] hover:text-[#f1f4f9]'
-                }`}
+              className={`-mb-[1px] inline-flex min-h-10 items-center gap-2 border-b-2 px-3.5 text-[13px] font-medium transition-colors ${
+                isActive
+                  ? 'border-[var(--accent)] text-[var(--text)]'
+                  : 'border-transparent text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
             >
               <span>{tab.label}</span>
               {count > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 text-[11px] rounded-full font-bold ${isActive ? 'bg-[#52a9ff]/[0.12] text-[#75bbef]' : 'bg-[#1b222d] text-[#b8c0ce]'
-                    }`}
-                >
+                <span className="rounded-[4px] bg-[var(--surface)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--muted)]">
                   {count}
                 </span>
               )}
@@ -105,34 +100,31 @@ export function HealSuggestionsTab({ projectId }: HealSuggestionsTabProps) {
       {/* Loading Skeleton */}
       {loading && (
         <div className="space-y-4">
-          <Skeleton className="h-32 w-full rounded-xl" />
-          <Skeleton className="h-32 w-full rounded-xl" />
+          <Skeleton className="h-32 w-full rounded-[6px]" />
+          <Skeleton className="h-32 w-full rounded-[6px]" />
         </div>
       )}
 
       {/* Error Alert */}
       {error && (
-        <Alert status="danger" className="border border-red-400/25 bg-red-500/[0.08] text-red-200 rounded-xl p-4">
+        <Alert status="danger" className="rounded-[6px] border border-[var(--danger)]/35 bg-[var(--danger)]/10 p-4 text-[var(--danger)]">
           <Alert.Indicator>
             <Activity size={18} />
           </Alert.Indicator>
           <Alert.Content>
             <Alert.Title className="text-sm font-semibold">Error Loading Inbox</Alert.Title>
-            <Alert.Description className="text-xs mt-1">{error}</Alert.Description>
+            <Alert.Description className="mt-1 text-xs">{error}</Alert.Description>
           </Alert.Content>
         </Alert>
       )}
 
       {/* Empty State */}
       {!loading && !error && suggestions.length === 0 && (
-        <div className="py-16 px-6 text-center bg-[#171c25] border border-white/[0.11] rounded-xl text-[#b8c0ce]">
-          <div className="w-12 h-12 rounded-xl bg-[#52a9ff]/[0.12] text-[#75bbef] flex items-center justify-center mx-auto mb-3">
-            <Sparkles size={22} strokeWidth={2} />
-          </div>
-          <p className="text-sm font-semibold text-[#f1f4f9] m-0 mb-1">
+        <div className="rounded-[6px] border border-[var(--line)] bg-[var(--surface)] px-6 py-14 text-center text-[var(--muted)]">
+          <p className="m-0 mb-1 text-sm font-semibold text-[var(--text)]">
             No heal suggestions in this category
           </p>
-          <p className="text-xs text-[#8d97a8] max-w-md mx-auto m-0">
+          <p className="m-0 mx-auto max-w-md text-xs text-[var(--muted)]">
             When customer web apps encounter altered DOM trees, the Tier 3 AI engine repairs them and posts 1-click approvals here.
           </p>
         </div>
@@ -149,37 +141,43 @@ export function HealSuggestionsTab({ projectId }: HealSuggestionsTabProps) {
             return (
               <div
                 key={s.id}
-                className="bg-[#171c25] border border-white/[0.11] rounded-xl p-5 flex flex-col gap-3 shadow-[0_1px_3px_rgba(23,26,24,0.02)] transition-all hover:border-white/[0.24]"
+                className="flex flex-col gap-3 rounded-[6px] border border-[var(--line)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--control)]"
               >
                 {/* Header */}
-                <div className="flex items-start justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     {s.feature_slug && (
-                      <code className="text-xs font-mono font-semibold bg-[#1b222d] px-2 py-0.5 rounded border border-white/[0.11] text-[#f1f4f9]">
+                      <code className="rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-2 py-0.5 font-mono text-xs font-medium text-[var(--text)]">
                         {s.feature_slug}
                       </code>
                     )}
                     {s.guide_id && (
-                      <span className="text-[11px] font-mono text-[#75bbef] bg-[#52a9ff]/[0.12] px-1.5 py-0.5 rounded">
+                      <span className="rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent)]">
                         {s.guide_id}
                       </span>
                     )}
                     {s.route_pattern && (
-                      <div className="flex items-center gap-1 text-xs text-[#b8c0ce]">
-                        <MapPin size={12} className="text-[#8d97a8]" />
+                      <div className="flex items-center gap-1 text-xs text-[var(--muted)]">
+                        <MapPin size={12} className="text-[var(--subtle)]" />
                         <span>{s.route_pattern}</span>
                       </div>
                     )}
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <Badge variant={confidence >= 0.85 ? 'emerald' : 'amber'}>
+                    <span className="inline-flex h-6 items-center rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-2 text-[11px] font-medium tabular-nums text-[var(--text)]">
                       {Math.round(confidence * 100)}% confidence
-                    </Badge>
+                    </span>
                     {isReviewed && (
-                      <Badge variant={s.status === 'approved' ? 'emerald' : 'rose'}>
+                      <span
+                        className={`inline-flex h-6 items-center rounded-[4px] px-2 text-[11px] font-medium capitalize ${
+                          s.status === 'approved'
+                            ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                            : 'bg-[var(--danger)]/15 text-[var(--danger)]'
+                        }`}
+                      >
                         {s.status}
-                      </Badge>
+                      </span>
                     )}
                   </div>
                 </div>
@@ -191,8 +189,8 @@ export function HealSuggestionsTab({ projectId }: HealSuggestionsTabProps) {
                 />
 
                 {/* Footer Metadata & Actions */}
-                <div className="flex items-center justify-between flex-wrap gap-3 pt-1 border-t border-white/[0.08]">
-                  <div className="flex items-center gap-3.5 text-xs text-[#8d97a8]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
+                  <div className="flex items-center gap-3.5 text-xs tabular-nums text-[var(--subtle)]">
                     <span className="flex items-center gap-1">
                       <Hash size={12} />
                       <span>{s.occurrences} occurrence{s.occurrences !== 1 ? 's' : ''}</span>
@@ -205,25 +203,24 @@ export function HealSuggestionsTab({ projectId }: HealSuggestionsTabProps) {
 
                   {!isReviewed && (
                     <div className="flex items-center gap-2">
-                      {/* React Bits HoldButton to reject safely */}
-                      <HoldButton
-                        onHoldComplete={() => handleReview(s.id, 'reject')}
+                      <button
+                        type="button"
                         disabled={isReviewing}
-                        label="Hold to Reject"
-                        size="sm"
-                      />
-
-                      {/* React Bits FuseButton to approve into draft */}
-                      <FuseButton
-                        variant="primary"
-                        size="sm"
-                        isLoading={isReviewing}
-                        loadingText="Approving..."
-                        icon={<CheckCircle2 size={13} />}
-                        onClick={() => handleReview(s.id, 'approve')}
+                        onClick={() => handleReview(s.id, 'reject')}
+                        className="inline-flex h-10 items-center justify-center rounded-[4px] border border-[var(--control)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-45"
                       >
-                        Approve into Draft
-                      </FuseButton>
+                        Reject
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isReviewing}
+                        onClick={() => handleReview(s.id, 'approve')}
+                        className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 text-xs font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-45"
+                      >
+                        <CheckCircle2 size={14} />
+                        <span>{isReviewing ? 'Approving…' : 'Approve into Draft'}</span>
+                      </button>
                     </div>
                   )}
                 </div>

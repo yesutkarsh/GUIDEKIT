@@ -1,9 +1,10 @@
 'use client'
 
+import '@fontsource-variable/schibsted-grotesk'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Skeleton } from '@heroui/react/skeleton'
-import { ArrowRight, Building2, Check, LogOut, Search } from 'lucide-react'
+import { AlertCircle, ArrowRight, Building2, Check, Loader2, LogOut, Search } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { loginUrl, onboardingUrl, safeReturnTo } from '@/lib/auth'
 import {
@@ -13,17 +14,9 @@ import {
 import type { Organization } from '@/lib/types'
 import styles from './WorkspaceSelection.module.css'
 
-import { AlertCircle, Loader2 } from 'lucide-react'
-
-const primaryButton =
-  'inline-flex items-center justify-center gap-2 rounded-md bg-white px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-40'
-
-const secondaryButton =
-  'inline-flex items-center justify-center rounded-lg border border-neutral-800 bg-transparent px-4 py-2 text-sm font-medium text-neutral-300 transition hover:bg-neutral-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-40'
-
 function WorkspaceSelectionFallback() {
   return (
-    <main className={styles.page} data-theme="dark" aria-busy="true" aria-label="Loading workspaces">
+    <main className={styles.page} aria-busy="true" aria-label="Loading workspaces">
       <section className={styles.panel}>
         <div className={styles.header}>
           <div>
@@ -34,8 +27,10 @@ function WorkspaceSelectionFallback() {
         <Skeleton className={styles.loadingSearch} />
         <div className={styles.workspaceScrollArea} data-testid="workspace-scroll-area">
           <div className={styles.workspaceList}>
-            {Array.from({ length: 5 }).map((_, index) => (
-              <Skeleton key={index} className={styles.loadingWorkspace} />
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="py-1.5">
+                <Skeleton className={styles.loadingWorkspace} />
+              </div>
             ))}
           </div>
         </div>
@@ -105,150 +100,128 @@ function WorkspaceSelection() {
   if (loading) return <WorkspaceSelectionFallback />
 
   return (
-    <>
-
-      <main className="flex min-h-screen w-full items-center justify-center bg-neutral-950 px-6 py-10 antialiased">
-        <section
-          className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6"
-          aria-labelledby="workspace-title"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="font-mono text-xs text-neutral-600">GuideKit</p>
-              <h1 id="workspace-title" className="mt-1 text-2xl font-semibold tracking-tight text-white">
-                Select workspace
-              </h1>
-            </div>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              aria-label="Sign out"
-              className="inline-flex items-center gap-1.5 text-sm text-neutral-500 transition-colors hover:text-white"
-            >
-              <LogOut size={15} strokeWidth={1.8} aria-hidden="true" />
-              <span>Sign out</span>
-            </button>
+    <main className={styles.page}>
+      <section className={styles.panel} aria-labelledby="workspace-title">
+        <div className={styles.header}>
+          <div>
+            <p className={styles.brand}>GuideKit</p>
+            <h1 id="workspace-title">Select workspace</h1>
           </div>
 
-          <label className="relative mt-6 flex items-center">
-            <Search
-              size={16}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 text-neutral-600"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') setQuery('')
-              }}
-              placeholder="Search workspaces"
-              aria-label="Search workspaces"
-              className="w-full rounded-lg border border-neutral-800 bg-neutral-950 py-2.5 pl-9 pr-10 text-sm text-white outline-none transition placeholder:text-neutral-600 focus:border-neutral-600 focus:ring-2 focus:ring-neutral-700/50 disabled:cursor-not-allowed disabled:opacity-50"
-            />
-            {status !== 'error' ? (
-              <span
-                className="pointer-events-none absolute right-3 font-mono text-xs text-neutral-600"
-                aria-live="polite"
-              >
-                {filteredOrganizations.length}
-              </span>
-            ) : null}
-          </label>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            aria-label="Sign out"
+            className={styles.signOutButton}
+          >
+            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </div>
 
-          <div className="mt-4 max-h-80 overflow-y-auto" data-testid="workspace-scroll-area">
-            {status === 'error' ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2.5 text-sm text-red-300"
-              >
-                <AlertCircle size={16} strokeWidth={1.8} aria-hidden="true" className="mt-0.5 shrink-0" />
-                <div className="flex flex-col gap-1">
-                  <p className="font-medium text-red-300">Workspaces could not be loaded</p>
-                  <p className="text-red-400">{error ?? 'Check your connection and try again.'}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" className={primaryButton} onClick={() => void retry()}>
-                      Try again
-                    </button>
-                    <button type="button" className={secondaryButton} onClick={() => void logout()}>
-                      Use another account
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : organizations.length === 0 ? (
-              <div className="flex flex-col items-start gap-1 py-6">
-                <Building2 size={21} strokeWidth={1.75} aria-hidden="true" className="mb-2 text-neutral-600" />
-                <h2 className="text-sm font-medium text-white">No workspace is available</h2>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  Refresh your account access or use another Google account.
+        <label className={styles.searchField}>
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setQuery('')
+            }}
+            placeholder="Search workspaces"
+            aria-label="Search workspaces"
+          />
+          {status !== 'error' ? (
+            <span className={styles.resultCount} aria-live="polite">
+              {filteredOrganizations.length}
+            </span>
+          ) : null}
+        </label>
+
+        <div className={styles.workspaceScrollArea} data-testid="workspace-scroll-area">
+          {status === 'error' ? (
+            <div role="alert" className={styles.alert}>
+              <AlertCircle size={16} strokeWidth={1.75} aria-hidden="true" className="mt-0.5 shrink-0" />
+              <div>
+                <p className={styles.alertTitle}>Workspaces could not be loaded</p>
+                <p className={styles.alertText}>
+                  {error ?? 'Check your connection and try again.'}
                 </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button type="button" className={primaryButton} onClick={() => void retry()}>
-                    Refresh access
+                <div className={styles.alertActions}>
+                  <button type="button" className={styles.retryButton} onClick={() => void retry()}>
+                    Try again
                   </button>
-                  <button type="button" className={secondaryButton} onClick={() => void logout()}>
+                  <button type="button" className={styles.secondaryButton} onClick={() => void logout()}>
                     Use another account
                   </button>
                 </div>
               </div>
-            ) : filteredOrganizations.length === 0 ? (
-              <div className="flex flex-col items-start gap-1 py-6">
-                <Search size={21} strokeWidth={1.75} aria-hidden="true" className="mb-2 text-neutral-600" />
-                <h2 className="text-sm font-medium text-white">No matching workspaces</h2>
-                <p className="text-sm leading-relaxed text-neutral-500">
-                  Try a different workspace name or slug.
-                </p>
-                <button type="button" className={`${secondaryButton} mt-4`} onClick={() => setQuery('')}>
-                  Clear search
+            </div>
+          ) : organizations.length === 0 ? (
+            <div className={styles.emptyState}>
+              <Building2 size={20} strokeWidth={1.75} aria-hidden="true" />
+              <h2>No workspace is available</h2>
+              <p>Refresh your account access or use another Google account.</p>
+              <div className={styles.emptyActions}>
+                <button type="button" className={styles.retryButton} onClick={() => void retry()}>
+                  Refresh access
+                </button>
+                <button type="button" className={styles.secondaryButton} onClick={() => void logout()}>
+                  Use another account
                 </button>
               </div>
-            ) : (
-              <ul
-                className="divide-y divide-neutral-800 border-y border-neutral-800"
-                aria-label="Available workspaces"
-              >
-                {filteredOrganizations.map((organization) => {
-                  const isLastUsed = lastUsedId === organization.id
-                  const isOpening = openingId === organization.id
+            </div>
+          ) : filteredOrganizations.length === 0 ? (
+            <div className={styles.emptyState}>
+              <Search size={20} strokeWidth={1.75} aria-hidden="true" />
+              <h2>No matching workspaces</h2>
+              <p>Try a different workspace name or slug.</p>
+              <button type="button" className={styles.secondaryButton} onClick={() => setQuery('')}>
+                Clear search
+              </button>
+            </div>
+          ) : (
+            <ul className={styles.workspaceList} aria-label="Available workspaces">
+              {filteredOrganizations.map((organization) => {
+                const isLastUsed = lastUsedId === organization.id
+                const isOpening = openingId === organization.id
 
-                  return (
-                    <li key={organization.id}>
-                      <button
-                        type="button"
-                        onClick={() => chooseWorkspace(organization)}
-                        disabled={openingId !== null}
-                        aria-label={`Open ${organization.name} workspace`}
-                        data-last-used={isLastUsed ? 'true' : undefined}
-                        data-opening={isOpening ? 'true' : undefined}
-                        className={`group flex w-full items-center justify-between gap-3 px-1 py-3 text-left transition-colors hover:bg-neutral-800/50 disabled:cursor-not-allowed ${isOpening ? 'disabled:opacity-100' : 'disabled:opacity-40'
-                          }`}
-                      >
-                        <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-sm font-medium text-white">{organization.name}</span>
-                          <span className="truncate font-mono text-xs text-neutral-600">/{organization.slug}</span>
-                        </span>
-                        <span className="shrink-0 text-neutral-600 transition-colors group-hover:text-white" aria-hidden="true">
+                return (
+                  <li key={organization.id}>
+                    <button
+                      type="button"
+                      onClick={() => chooseWorkspace(organization)}
+                      disabled={openingId !== null}
+                      aria-label={`Open ${organization.name} workspace`}
+                      data-last-used={isLastUsed ? 'true' : undefined}
+                      data-opening={isOpening ? 'true' : undefined}
+                      className={styles.workspaceButton}
+                    >
+                      <span className={styles.workspaceCopy}>
+                        <span className={styles.workspaceName}>{organization.name}</span>
+                        <span className={styles.workspaceSlug}>/{organization.slug}</span>
+                      </span>
+                      <span className={styles.workspaceMeta}>
+                        {isLastUsed ? <span className={styles.lastUsedTag}>Recent</span> : null}
+                        <span className={styles.workspaceAction} aria-hidden="true">
                           {isOpening ? (
-                            <Loader2 size={17} strokeWidth={1.8} className="animate-spin text-neutral-300" />
+                            <Loader2 size={16} strokeWidth={1.75} className="animate-spin" />
                           ) : isLastUsed ? (
-                            <Check size={17} strokeWidth={2} className="text-emerald-400" />
+                            <Check size={16} strokeWidth={2} />
                           ) : (
-                            <ArrowRight size={17} strokeWidth={1.8} />
+                            <ArrowRight size={16} strokeWidth={1.75} />
                           )}
                         </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
-      </main>
-    </>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+    </main>
   )
 }
 

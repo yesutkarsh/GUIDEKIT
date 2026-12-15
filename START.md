@@ -12,9 +12,7 @@ Open **two terminal windows or tabs**:
 
 ### Terminal 1 — Start the Backend (FastAPI + Neon PostgreSQL + Mercury 3 LLM)
 ```bash
-cd "/Users/apple/Desktop/project bot/backend"
-source .venv/bin/activate
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
 ```
 > **Backend runs at:** `http://127.0.0.1:8000`  
 > Automatically connected to your live **Neon PostgreSQL** database and **Inception Labs Mercury 3 LLM**.

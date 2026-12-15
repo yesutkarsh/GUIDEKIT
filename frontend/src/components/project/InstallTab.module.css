@@ -45,9 +45,9 @@
 .details summary { min-height: 44px; display: flex; align-items: center; color: var(--gk-muted); cursor: pointer; font-size: 13px; font-weight: 500; }
 .detailActions { margin: 14px 0; }
 .advancedKeys { margin-top: 0; border: 1px solid var(--gk-border); border-radius: var(--gk-radius-card); background: var(--gk-surface-subtle); padding: 0 20px 16px; }
-.notice { display: flex; align-items: center; gap: 8px; margin-top: 18px; border: 1px solid rgba(245, 158, 11, .24); border-radius: 8px; background: rgba(245, 158, 11, .07); padding: 11px 12px; color: #fcd38d; font-size: 12px; }
-.methodTabs { display: inline-flex; gap: 4px; margin-top: 20px; border: 1px solid var(--gk-border); border-radius: 9px; background: var(--gk-surface-subtle); padding: 4px; }
-.methodTabs button, .packageManagers button { min-height: 36px; display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 6px; background: transparent; color: var(--gk-subtle); padding: 0 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.notice { display: flex; align-items: center; gap: 8px; margin-top: 18px; border: 1px solid rgba(245, 158, 11, .28); border-radius: 6px; background: rgba(245, 158, 11, .09); padding: 11px 12px; color: var(--warning, #fcd38d); font-size: 12px; }
+.methodTabs { display: inline-flex; gap: 4px; margin-top: 20px; border: 1px solid var(--gk-border); border-radius: 6px; background: var(--gk-surface-subtle); padding: 4px; }
+.methodTabs button, .packageManagers button { min-height: 36px; display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 4px; background: transparent; color: var(--gk-subtle); padding: 0 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .methodTabs button[aria-selected="true"], .packageManagers button[aria-pressed="true"] { background: var(--gk-surface-hover); color: var(--gk-ink); }
 .optionRow { width: min(100%, 320px); }
 .packageManagers { display: flex; flex-wrap: wrap; gap: 2px; margin: 16px 0 8px; }

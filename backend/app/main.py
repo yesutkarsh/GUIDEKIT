@@ -9,18 +9,18 @@ configured ``DATABASE_URL``.
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from pathlib import Path
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.db.session import get_engine
+from app.db.session import get_engine, get_runtime_engine
 
 logger = logging.getLogger("guidekit")
 
@@ -31,6 +31,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     engine = get_engine()
     await engine.dispose()
+    runtime_engine = get_runtime_engine()
+    if runtime_engine is not engine:
+        await runtime_engine.dispose()
 
 
 def create_app() -> FastAPI:
@@ -40,6 +43,9 @@ def create_app() -> FastAPI:
         description="GuideKit Phase 1: database foundation, unified auth, device-code IDE login, project/key provisioning.",
         lifespan=lifespan,
         debug=settings.debug,
+        docs_url=None if settings.environment in {"staging", "production"} else "/docs",
+        redoc_url=None if settings.environment in {"staging", "production"} else "/redoc",
+        openapi_url=None if settings.environment in {"staging", "production"} else "/openapi.json",
     )
 
     app.add_middleware(
@@ -51,6 +57,47 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+    @app.middleware("http")
+    async def reject_oversized_requests(request: Request, call_next):
+        """Bound the actual request stream before JSON or multipart parsing."""
+        if request.method in {"POST", "PUT", "PATCH"}:
+            path = request.url.path
+            maximum = 1 * 1024 * 1024
+            if path.endswith("/knowledge/upload"):
+                maximum = 11 * 1024 * 1024
+            elif path.endswith("/knowledge/upload-json"):
+                maximum = 14 * 1024 * 1024
+            elif path.endswith("/workflows/sync") or path.endswith("/knowledge/sync"):
+                maximum = 5 * 1024 * 1024
+            elif path.endswith("/sdk/chat"):
+                maximum = 16 * 1024
+            elif path.endswith("/sdk/heal") or path.endswith("/sdk/events"):
+                maximum = 256 * 1024
+            raw_length = request.headers.get("content-length")
+            if raw_length:
+                try:
+                    too_large = int(raw_length) > maximum
+                except ValueError:
+                    too_large = True
+                if too_large:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request body is too large"},
+                    )
+            body = bytearray()
+            async for chunk in request.stream():
+                body.extend(chunk)
+                if len(body) > maximum:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request body is too large"},
+                    )
+            # Starlette reuses this cached body when FastAPI later parses JSON
+            # or multipart content. This also covers chunked requests and
+            # clients that lie about Content-Length.
+            request._body = bytes(body)
+        return await call_next(request)
 
     @app.get("/health", tags=["health"], summary="Liveness probe (no database access)")
     async def health() -> dict[str, str]:

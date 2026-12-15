@@ -102,6 +102,9 @@ class GuideKitSidebarProvider {
             this.onDecorationsRefresh();
         }
     }
+    addDisposable(disposable) {
+        this._context.subscriptions.push(disposable);
+    }
     postStudioMessage(message) {
         this._studioPanel?.webview.postMessage(message);
     }
@@ -944,12 +947,15 @@ class GuideKitSidebarProvider {
                     type: "stepCaptured",
                     step,
                 });
-                this._studioPanel?.webview.postMessage({ type: "stepCaptured", step });
-                if (this._studioPanel) {
-                    this._studioPanel.reveal(vscode.ViewColumn.Beside, false);
+                // Keep the editor focused: only update an already-open Studio panel in
+                // the background. Opening or revealing it is the user's next choice.
+                const studioWasOpen = Boolean(this._studioPanel);
+                if (studioWasOpen) {
+                    this._studioPanel?.webview.postMessage({ type: "stepCaptured", step });
                 }
-                else {
-                    vscode.window.showInformationMessage(`GuideKit: Captured step ${step.guide_id} into "${effectiveSlug}".`, "Open Studio").then((action) => {
+                vscode.window.setStatusBarMessage(`$(check) Added ${path.basename(editor.document.fileName)} as step ${step.step_order} to “${this.getActiveFlowTitle()}”`, 4000);
+                if (!studioWasOpen) {
+                    vscode.window.showInformationMessage(`GuideKit: added step ${step.step_order} to “${effectiveSlug}”.`, "Open Studio").then((action) => {
                         if (action === "Open Studio") {
                             this.openStudio("studio");
                         }
@@ -1367,51 +1373,34 @@ class GuideKitSidebarProvider {
     }
 }
 exports.GuideKitSidebarProvider = GuideKitSidebarProvider;
-class GuideKitCodeLensProvider {
-    provider;
-    _onDidChangeCodeLenses = new vscode.EventEmitter();
-    onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
-    constructor(provider) {
-        this.provider = provider;
-    }
-    refresh() {
-        this._onDidChangeCodeLenses.fire();
-    }
-    provideCodeLenses(document) {
-        const editor = vscode.window.activeTextEditor || this.provider.getLastActiveEditor();
-        if (!editor || editor.document.uri.toString() !== document.uri.toString())
-            return [];
-        const selection = editor.selection;
-        if (!selection)
-            return [];
-        const flowTitle = this.provider.getActiveFlowTitle();
-        const flowSlug = this.provider.getActiveFlowSlug();
-        const nextStepOrder = this.provider.getNextStepOrder();
-        const range = selection.isEmpty
-            ? new vscode.Range(selection.start.line, 0, selection.start.line, 0)
-            : new vscode.Range(selection.start, selection.end);
-        return [
-            new vscode.CodeLens(range, {
-                title: `+ Add to flow: "${flowTitle}" (Step ${nextStepOrder})`,
-                tooltip: `Add this element as Step ${nextStepOrder} to active flow "${flowTitle}" (Alt+G)`,
-                command: "guidekit.addSelectionAsStep",
-                arguments: [flowSlug, nextStepOrder],
-            }),
-        ];
-    }
-}
+/**
+ * Surfaces "add this to my flow" through the native, non-layout-shifting
+ * affordances only:
+ *
+ *  - the editor lightbulb / Quick Fix (⌘. on macOS, Ctrl+. elsewhere)
+ *  - the right-click context menu
+ *  - the status bar entry, which appears only while text is selected
+ *  - the Alt+G keybinding
+ *
+ * Deliberately no CodeLens and no inline decoration: both insert chrome into
+ * the code surface, so they shift lines or wrap text while you are trying to
+ * select it.
+ */
 class GuideKitCodeActionProvider {
     provider;
+    static providedCodeActionKinds = [vscode.CodeActionKind.Refactor];
     constructor(provider) {
         this.provider = provider;
     }
     provideCodeActions(document, range) {
+        if (document.uri.scheme !== "file" || range.isEmpty)
+            return [];
         const flowTitle = this.provider.getActiveFlowTitle();
         const flowSlug = this.provider.getActiveFlowSlug();
         const nextStepOrder = this.provider.getNextStepOrder();
-        const action = new vscode.CodeAction(`GuideKit: Add selection to flow "${flowTitle}" (Step ${nextStepOrder})`, vscode.CodeActionKind.Refactor);
+        const action = new vscode.CodeAction(`Add selection to “${flowTitle}” as step ${nextStepOrder}`, vscode.CodeActionKind.Refactor);
         action.command = {
-            title: "Take selection to flow",
+            title: "Add selection to flow",
             command: "guidekit.addSelectionAsStep",
             arguments: [flowSlug, nextStepOrder],
         };
@@ -1421,61 +1410,7 @@ class GuideKitCodeActionProvider {
 }
 function activate(context) {
     const provider = new GuideKitSidebarProvider(context);
-    const codeLensProvider = new GuideKitCodeLensProvider(provider);
     const codeActionProvider = new GuideKitCodeActionProvider(provider);
-    const takeToFlowDecorationType = vscode.window.createTextEditorDecorationType({
-        after: {
-            contentText: "  + Add to flow  ",
-            color: "#ffffff",
-            backgroundColor: "rgba(82, 169, 255, 0.22)",
-            border: "1px solid rgba(82, 169, 255, 0.75)",
-            fontWeight: "500",
-            fontStyle: "normal",
-            margin: "0 0 0 10px",
-        },
-    });
-    const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-    statusBarItem.command = "guidekit.addSelectionAsStep";
-    statusBarItem.tooltip = "GuideKit: Capture code into active flow (Alt+G)";
-    statusBarItem.text = `$(play) GuideKit: Take to Flow`;
-    statusBarItem.show();
-    context.subscriptions.push(statusBarItem);
-    function updateDecorationsAndStatus() {
-        const flowSlug = provider.getActiveFlowSlug();
-        const nextOrder = provider.getNextStepOrder();
-        statusBarItem.text = `$(play) GuideKit: ${flowSlug} (+${nextOrder})`;
-        const editor = vscode.window.activeTextEditor;
-        if (editor && editor.document.uri.scheme === "file") {
-            provider.setLastActiveEditor(editor);
-            const selection = editor.selection;
-            if (!selection.isEmpty) {
-                const flowTitle = provider.getActiveFlowTitle();
-                const hover = new vscode.MarkdownString(`**GuideKit**: [Add to flow "${flowTitle}"](command:guidekit.addSelectionAsStep) &nbsp;·&nbsp; *(⌥G / Alt+G)*`);
-                hover.isTrusted = true;
-                editor.setDecorations(takeToFlowDecorationType, [
-                    {
-                        range: new vscode.Range(selection.end, selection.end),
-                        hoverMessage: hover,
-                    },
-                ]);
-                provider.postStudioMessage({
-                    type: "activeSelectionChange",
-                    hasSelection: true,
-                    fileName: path.basename(editor.document.fileName),
-                    selectedText: editor.document.getText(selection).slice(0, 35).replace(/\s+/g, " "),
-                });
-            }
-            else {
-                editor.setDecorations(takeToFlowDecorationType, []);
-                provider.postStudioMessage({
-                    type: "activeSelectionChange",
-                    hasSelection: false,
-                });
-            }
-        }
-        codeLensProvider.refresh();
-    }
-    provider.onDecorationsRefresh = updateDecorationsAndStatus;
     const supportedLanguages = [
         { scheme: "file", language: "javascript" },
         { scheme: "file", language: "typescript" },
@@ -1485,17 +1420,79 @@ function activate(context) {
         { scheme: "file", language: "svelte" },
         { scheme: "file", language: "vue" },
     ];
+    // ---- Visible affordances that never move code -------------------------
+    // Everything below paints in the gutter, a hover popup, the status bar, or
+    // the editor toolbar. None of it inserts characters or lines into the file.
+    const gutterIcon = vscode.Uri.joinPath(context.extensionUri, "media", "gutter-add.svg");
+    // Gutter: a small + on each line touched by the selection. Clicking it runs
+    // the capture; hovering it explains the action. Gutter decorations do not
+    // affect wrapping or line height.
+    const gutterDecoration = vscode.window.createTextEditorDecorationType({
+        gutterIconPath: gutterIcon,
+        gutterIconSize: "contain",
+    });
+    provider.addDisposable(gutterDecoration);
+    // Hover card shown when hovering the selected code.
+    const hoverDecoration = vscode.window.createTextEditorDecorationType({});
+    provider.addDisposable(hoverDecoration);
+    // Status bar chip; visible only while there is a selection.
+    const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+    statusBarItem.command = "guidekit.addSelectionAsStep";
+    provider.addDisposable(statusBarItem);
+    function buildHover(flowTitle, nextOrder) {
+        const hover = new vscode.MarkdownString();
+        hover.isTrusted = true;
+        hover.appendMarkdown(`**GuideKit**\n\n`);
+        hover.appendMarkdown(`[Add selection to “${flowTitle}” as step ${nextOrder}](command:guidekit.addSelectionAsStep)`);
+        hover.appendMarkdown(`\n\nAlt+G also works.`);
+        return hover;
+    }
+    function updateSelectionSurfaces() {
+        const editor = vscode.window.activeTextEditor;
+        const flowTitle = provider.getActiveFlowTitle();
+        const nextOrder = provider.getNextStepOrder();
+        if (!editor || editor.document.uri.scheme !== "file" || editor.selection.isEmpty) {
+            if (editor) {
+                editor.setDecorations(gutterDecoration, []);
+                editor.setDecorations(hoverDecoration, []);
+            }
+            statusBarItem.hide();
+            return;
+        }
+        provider.setLastActiveEditor(editor);
+        // Single gutter icon on the first line of the selection; hovering the
+        // selection shows the full card. One icon keeps the gutter quiet.
+        const anchorLine = editor.selection.start.line;
+        editor.setDecorations(gutterDecoration, [
+            {
+                range: new vscode.Range(anchorLine, 0, anchorLine, 0),
+                hoverMessage: buildHover(flowTitle, nextOrder),
+            },
+        ]);
+        // Hover card attached to the selected text. hoverMessage draws a popup
+        // only — it never inserts or reflows code.
+        editor.setDecorations(hoverDecoration, [
+            {
+                range: new vscode.Range(editor.selection.start, editor.selection.end),
+                hoverMessage: buildHover(flowTitle, nextOrder),
+            },
+        ]);
+        statusBarItem.text = `$(add) Add to “${flowTitle}”`;
+        statusBarItem.tooltip = `Add the selection to “${flowTitle}” as step ${nextOrder}. Alt+G also works.`;
+        statusBarItem.show();
+    }
+    provider.onDecorationsRefresh = updateSelectionSurfaces;
     context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor((editor) => {
         if (editor && editor.document.uri.scheme === "file") {
             provider.setLastActiveEditor(editor);
         }
-        updateDecorationsAndStatus();
+        updateSelectionSurfaces();
     }), vscode.window.onDidChangeTextEditorSelection((e) => {
         if (e.textEditor && e.textEditor.document.uri.scheme === "file") {
             provider.setLastActiveEditor(e.textEditor);
         }
-        updateDecorationsAndStatus();
-    }), vscode.languages.registerCodeLensProvider(supportedLanguages, codeLensProvider), vscode.languages.registerCodeActionsProvider(supportedLanguages, codeActionProvider), vscode.window.registerWebviewViewProvider(GuideKitSidebarProvider.viewType, provider), vscode.window.registerUriHandler({
+        updateSelectionSurfaces();
+    }), vscode.languages.registerCodeActionsProvider(supportedLanguages, codeActionProvider, { providedCodeActionKinds: GuideKitCodeActionProvider.providedCodeActionKinds }), vscode.window.registerWebviewViewProvider(GuideKitSidebarProvider.viewType, provider), vscode.window.registerUriHandler({
         handleUri: async (uri) => {
             if (uri.path !== "/auth-complete")
                 return;
@@ -1527,6 +1524,7 @@ function activate(context) {
     }), vscode.commands.registerCommand("guidekit.syncAndPublish", () => {
         provider.openStudio("studio");
     }));
+    updateSelectionSurfaces();
 }
 function deactivate() {
     opencodeHarness_1.OpenCodeProcessManager.getInstance().forceStop();

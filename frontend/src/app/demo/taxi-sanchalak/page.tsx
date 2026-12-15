@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Script from 'next/script'
 import Link from 'next/link'
+import { GUIDEKIT_API_URL } from '@/lib/guidekitInstall'
 import {
   Car,
   ShieldCheck,
@@ -36,25 +37,15 @@ export default function TaxiSanchalakDemoPage() {
   const [phone, setPhone] = useState('9876543210')
   const [loginRole, setLoginRole] = useState<'driver' | 'passenger'>('driver')
   const [sdkLoaded, setSdkLoaded] = useState(false)
-  const [publishableKey, setPublishableKey] = useState('gk_pk_live_demo00000000000000000000000000000')
+  const [publishableKey, setPublishableKey] = useState(
+    process.env.NEXT_PUBLIC_DEMO_GUIDEKIT_KEY || 'gk_pk_live_demo00000000000000000000000000000'
+  )
 
-  // Fetch publishable key for Taxi Sanchalak project on mount
   useEffect(() => {
-    async function resolveKey() {
-      try {
-        const res = await fetch('http://127.0.0.1:8000/api/v1/projects')
-        if (res.ok) {
-          const projects = await res.json()
-          const taxiProject = projects.find((p: any) => p.slug === 'taxi-sanchalak') || projects[0]
-          if (taxiProject?.publishable_key) {
-            setPublishableKey(taxiProject.publishable_key)
-          }
-        }
-      } catch {
-        // Use default fallback key
-      }
+    const queryKey = new URLSearchParams(window.location.search).get('key')
+    if (queryKey && queryKey.startsWith('gk_pk_')) {
+      setPublishableKey(queryKey)
     }
-    resolveKey()
   }, [])
 
   // Sync auth state to localStorage for SDK authDetector
@@ -126,16 +117,19 @@ export default function TaxiSanchalakDemoPage() {
       <Script
         src="/sdk/guidekit-sdk.js"
         data-guidekit-key={publishableKey}
-        data-api-url="http://127.0.0.1:8000/api/v1"
+        data-api-url={GUIDEKIT_API_URL}
         data-locale="en"
         strategy="afterInteractive"
         onLoad={() => {
           setSdkLoaded(true)
+          const queryKey = new URLSearchParams(window.location.search).get('key')
+          const effectiveKey =
+            queryKey && queryKey.startsWith('gk_pk_') ? queryKey : publishableKey
           if ((window as any).GuideKit) {
             const guideKit = (window as any).GuideKit
             void guideKit.init({
-              apiKey: publishableKey,
-              apiUrl: 'http://127.0.0.1:8000/api/v1',
+              apiKey: effectiveKey,
+              apiUrl: GUIDEKIT_API_URL,
               locale: 'en',
             }).then(() => {
               if (new URLSearchParams(window.location.search).get('guide') === 'open') {

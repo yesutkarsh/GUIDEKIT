@@ -8,6 +8,7 @@ verifies project access via Row-Level Security through :func:`_get_accessible_pr
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Annotated
 
@@ -15,7 +16,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import require_project_permission
 from app.core.deps import CurrentDeveloper
+from app.core.object_storage import object_storage
+from app.core.security import sha256_hex
 from app.core.utils import utcnow
 from app.db.session import get_db
 from app.models.project import Project
@@ -60,11 +64,13 @@ DbSession = Annotated[AsyncSession, Depends(get_db)]
 # ---------------------------------------------------------------------------
 
 
-async def _get_accessible_project(db: AsyncSession, project_id: uuid.UUID) -> Project:
-    """Fetch a project by primary key, returning 404 unless the developer has RLS access."""
-    project = await db.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+async def _get_accessible_project(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    developer_id: uuid.UUID,
+    permission: str = "can_view",
+) -> Project:
+    project, _ = await require_project_permission(db, developer_id, project_id, permission)  # type: ignore[arg-type]
     return project
 
 
@@ -89,12 +95,44 @@ async def patch_project(
     Only the fields explicitly provided in the request body (non-``None``) are
     applied.  ``updated_at`` is refreshed unconditionally.
     """
-    project = await _get_accessible_project(db, project_id)
+    project = await _get_accessible_project(db, project_id, developer.id, "can_edit")
 
     update_data = payload.model_dump(exclude_none=True)
     for field, value in update_data.items():
         setattr(project, field, value)
     project.updated_at = utcnow()
+
+    if payload.chat_settings is not None:
+        manifest_row = (
+            await db.execute(
+                select(PublishedManifest).where(
+                    PublishedManifest.project_id == project_id,
+                    PublishedManifest.is_current.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if (
+            manifest_row is not None
+            and isinstance(getattr(manifest_row, "storage_key", None), str)
+        ):
+            try:
+                raw_bytes = await object_storage.get(manifest_row.storage_key)
+                manifest_obj = json.loads(raw_bytes.decode("utf-8"))
+                if isinstance(manifest_obj, dict):
+                    manifest_obj["chat_settings"] = project.chat_settings
+                    manifest_json = json.dumps(
+                        manifest_obj, sort_keys=True, ensure_ascii=False
+                    )
+                    manifest_bytes = manifest_json.encode("utf-8")
+                    await object_storage.put(
+                        manifest_row.storage_key,
+                        manifest_bytes,
+                        content_type="application/json",
+                    )
+                    manifest_row.etag = f'W/"{sha256_hex(manifest_json)}"'
+                    manifest_row.byte_size = len(manifest_bytes)
+            except (FileNotFoundError, KeyError, json.JSONDecodeError, UnicodeDecodeError):
+                pass
 
     await db.commit()
     await db.refresh(project)
@@ -122,7 +160,7 @@ async def list_features(
     published version, and a step-count derived from the published version
     (falling back to draft when no published version exists).
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_view")
 
     features = (
         await db.execute(
@@ -197,7 +235,7 @@ async def get_feature(
 
     Steps are collected across every version and ordered by ``step_order``.
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_view")
 
     feature = await db.scalar(
         select(Feature).where(Feature.id == feature_id, Feature.project_id == project_id)
@@ -246,7 +284,7 @@ async def delete_feature(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> None:
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
     feature = await db.scalar(
         select(Feature).where(Feature.id == feature_id, Feature.project_id == project_id)
     )
@@ -280,7 +318,7 @@ async def patch_feature_version(
     Raises ``422`` if the version is not in ``draft`` status; published and
     archived versions are immutable.
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
 
     version = await db.scalar(
         select(FeatureVersion).where(
@@ -335,7 +373,7 @@ async def list_heal_suggestions(
     Results are ordered by ``last_seen_at`` descending so the most recent
     regressions surface first.
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_view")
 
     stmt = (
         select(
@@ -397,7 +435,7 @@ async def review_heal_suggestion(
     * If a draft for that feature already exists, its matching step (by
       ``step_order``) is updated.
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
 
     suggestion = await db.scalar(
         select(HealSuggestion).where(
@@ -549,7 +587,7 @@ async def get_analytics(
     All aggregations are computed server-side in a single async session;
     no background tasks are involved.
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_view")
 
     # ----- Chat aggregations -----
     total_sessions: int = await db.scalar(

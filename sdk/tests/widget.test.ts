@@ -65,6 +65,8 @@ async function runWidgetTests() {
   assert(root, "widget renders inside Shadow DOM");
   assert(root?.querySelector('#gk-launcher[aria-label="Ask Guide"]'), "launcher exposes the concise default label");
   assert(root?.querySelector("#gk-launcher svg"), "launcher uses a chatbot glyph instead of a search glyph");
+  assert(root?.querySelector(".mascot-body")?.getAttribute("src")?.startsWith("data:image/webp;base64,"), "launcher embeds lightweight WebP mascot body behind button");
+  assert(root?.querySelector(".mascot-paws")?.getAttribute("src")?.startsWith("data:image/webp;base64,"), "launcher overlays hugging mascot paws over button rim");
   assert(root?.querySelector(".gk-root")?.classList.contains("justify-center"), "launcher defaults to bottom-center alignment");
 
   widget.open();
@@ -114,6 +116,50 @@ async function runWidgetTests() {
   silentInput?.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
   root?.querySelector("#gk-search-form")?.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
   assert(soundStarts === 1, "audio feedback can be disabled through widget options");
+
+  assert(!root?.querySelector("#gk-drag-handle"), "dragging is disabled until explicitly enabled");
+
+  widget.setOptions({ draggable: true });
+  const dragHandle = root?.querySelector<HTMLButtonElement>("#gk-drag-handle");
+  const panelShell = root?.querySelector<HTMLElement>(".chat-panel-shell");
+  assert(dragHandle && panelShell, "enabling draggable exposes a dedicated drag handle button");
+
+  const pointerDown = new dom.window.Event("pointerdown", { bubbles: true, cancelable: true });
+  Object.assign(pointerDown, { clientX: 400, clientY: 500, button: 0 });
+  dragHandle?.dispatchEvent(pointerDown);
+  assert(panelShell?.classList.contains("is-dragging"), "pointerdown activates dragging state");
+
+  const pointerMove = new dom.window.Event("pointermove", { bubbles: true });
+  Object.assign(pointerMove, { clientX: 520, clientY: 420 });
+  dom.window.dispatchEvent(pointerMove);
+  assert(panelShell?.style.transform === "translate3d(120px, -80px, 0)", "dragging moves the chat shell smoothly");
+
+  dom.window.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
+  assert(!panelShell?.classList.contains("is-dragging"), "pointerup ends dragging state");
+
+  dragHandle?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  assert(panelShell?.style.transform === "translate3d(96px, -80px, 0)", "arrow keys nudge the chat window");
+
+  dragHandle?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  assert(panelShell?.style.transform === "translate3d(0px, 0px, 0)", "Home resets the chat window position");
+
+  widget.close();
+  widget.setOptions({ mascot: "cat", mascotSize: "lg", assistantName: "Cyber Cat" });
+  assert(root?.querySelector(".mascot-body")?.getAttribute("src")?.startsWith("data:image/webp;base64,"), "mascot can switch to Cyber Cat");
+  assert(root?.querySelector(".mascot-body")?.getAttribute("width") === "88", "mascotSize='lg' scales mascot to 88px");
+  widget.open();
+  assert(root?.querySelector(".header-mascot-avatar img"), "open chat header renders the selected mascot avatar");
+  assert(root?.querySelector("header h2")?.textContent === "Cyber Cat", "assistantName overrides open chat header title");
+  widget.setOptions({
+    showSuggestions: true,
+    suggestions: [{ label: "Custom Help", query: "How do I start?" }],
+  });
+  assert(root?.querySelectorAll(".chip").length === 1 && root?.querySelector(".chip")?.textContent === "Custom Help", "custom suggestion chips override default workflow chips");
+  widget.setOptions({ showSuggestions: false });
+  assert(root?.querySelectorAll(".chip").length === 0, "showSuggestions=false hides suggested prompt chips");
+  widget.close();
+  widget.setOptions({ mascot: "none" });
+  assert(!root?.querySelector(".mascot-body") && !root?.querySelector(".mascot-paws"), "minimal mascot='none' mode hides mascot layers");
 
   console.log("✓ Widget UI tests passed");
 }

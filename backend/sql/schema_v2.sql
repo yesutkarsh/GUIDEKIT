@@ -127,6 +127,7 @@ CREATE TABLE device_auth_requests (
 CREATE TABLE projects (
   id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id                UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  created_by            UUID REFERENCES developers(id),
   name                  TEXT NOT NULL,                   -- e.g. 'Taxi Central'
   slug                  TEXT NOT NULL,
   -- PATCH 2: framework CHECK expanded to the full supported framework set.
@@ -537,6 +538,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE projects FORCE ROW LEVEL SECURITY;
 CREATE POLICY projects_member_access ON projects
   USING (EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = projects.org_id AND m.developer_id = current_developer_id()))
   WITH CHECK (EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = projects.org_id AND m.developer_id = current_developer_id()));
@@ -550,6 +552,7 @@ BEGIN
     'workflow_steps','published_manifests','knowledge_sources','knowledge_chunks','heal_suggestions'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (has_project_access(project_id)) WITH CHECK (has_project_access(project_id))', t);
   END LOOP;
 END $$;
@@ -563,6 +566,7 @@ BEGIN
     'step_resolution_cache','project_usage_daily'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY developer_read ON %I FOR SELECT USING (has_project_access(project_id))', t);
   END LOOP;
 END $$;

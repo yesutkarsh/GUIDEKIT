@@ -54,7 +54,12 @@
       },
       {
         "command": "guidekit.addSelectionAsStep",
-        "title": "GuideKit: Take to Active Flow (Capture Step)"
+        "title": "GuideKit: Add Selection to Active Flow",
+        "category": "GuideKit",
+        "icon": {
+          "light": "media/gutter-add.svg",
+          "dark": "media/gutter-add.svg"
+        }
       },
       {
         "command": "guidekit.connectAccount",
@@ -90,19 +95,7 @@
         "command": "guidekit.addSelectionAsStep",
         "key": "alt+g",
         "mac": "alt+g",
-        "when": "editorTextFocus"
-      },
-      {
-        "command": "guidekit.addSelectionAsStep",
-        "key": "ctrl+alt+g",
-        "mac": "cmd+alt+g",
-        "when": "editorTextFocus"
-      },
-      {
-        "command": "guidekit.addSelectionAsStep",
-        "key": "ctrl+shift+g",
-        "mac": "cmd+shift+g",
-        "when": "editorTextFocus"
+        "when": "editorTextFocus && editorHasSelection"
       }
     ],
     "menus": {
@@ -110,7 +103,20 @@
         {
           "command": "guidekit.addSelectionAsStep",
           "when": "editorHasSelection",
-          "group": "guidekit@1"
+          "group": "navigation@9"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "guidekit.addSelectionAsStep",
+          "when": "editorHasSelection",
+          "group": "navigation@9"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "guidekit.addSelectionAsStep",
+          "when": "editorHasSelection"
         }
       ]
     }

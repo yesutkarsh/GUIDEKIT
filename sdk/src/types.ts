@@ -8,9 +8,17 @@ export interface GuideKitConfig {
   locale?: string;
   debug?: boolean;
   widget?: GuideKitWidgetOptions;
+  turnstileTokenProvider?: (ticket: string, siteKey?: string) => Promise<string>;
 }
 
 export type GuideKitWidgetPosition = "bottom-center" | "bottom-left" | "bottom-right";
+export type GuideKitMascot = "panda" | "cat" | "fox" | "robot" | "none";
+export type GuideKitMascotSize = "sm" | "md" | "lg";
+
+export interface GuideKitSuggestionChip {
+  label: string;
+  query: string;
+}
 
 export interface GuideKitWidgetTheme {
   accent?: string;
@@ -27,6 +35,9 @@ export interface GuideKitWidgetTheme {
 
 export interface GuideKitWidgetOptions {
   position?: GuideKitWidgetPosition;
+  mascot?: GuideKitMascot;
+  mascotSize?: GuideKitMascotSize;
+  draggable?: boolean;
   bottomOffset?: number;
   sideOffset?: number;
   panelWidth?: number;
@@ -36,7 +47,9 @@ export interface GuideKitWidgetOptions {
   assistantName?: string;
   greeting?: string;
   placeholder?: string;
+  showSuggestions?: boolean;
   maxSuggestions?: number;
+  suggestions?: GuideKitSuggestionChip[];
   showLocaleControl?: boolean;
   showVoiceControl?: boolean;
   soundEnabled?: boolean;
@@ -127,6 +140,10 @@ export interface ManifestOut {
   default_locale: string;
   supported_locales: string[];
   auth_detection_config?: AuthDetectionConfig;
+  chat_settings?: {
+    widget?: GuideKitWidgetOptions;
+    [key: string]: unknown;
+  };
   features: FeatureManifest[];
   etag?: string;
 }

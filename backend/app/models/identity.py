@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, Uuid, func
+from sqlalchemy import DateTime, ForeignKey, Index, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -54,7 +54,7 @@ class Developer(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
-    memberships: Mapped[list["OrgMember"]] = relationship(
+    memberships: Mapped[list[OrgMember]] = relationship(
         back_populates="developer", cascade="all, delete-orphan", passive_deletes=True
     )
 
@@ -65,10 +65,13 @@ class Organization(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
     name: Mapped[str] = mapped_column(Text, nullable=False)
     slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    owner_developer_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("developers.id", ondelete="RESTRICT")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
-    members: Mapped[list["OrgMember"]] = relationship(
+    members: Mapped[list[OrgMember]] = relationship(
         back_populates="organization", cascade="all, delete-orphan", passive_deletes=True
     )
 

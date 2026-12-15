@@ -15,6 +15,7 @@ import {
   Bot,
   BookOpen,
   ExternalLink,
+  Settings,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import type { Project } from '@/lib/types'
@@ -30,6 +31,7 @@ import { KnowledgeTab } from '@/components/project/KnowledgeTab'
 import { HealSuggestionsTab } from '@/components/project/HealSuggestionsTab'
 import { InstallTab } from '@/components/project/InstallTab'
 import { AnalyticsTab } from '@/components/project/AnalyticsTab'
+import { SettingsTab } from '@/components/project/SettingsTab'
 import styles from '@/components/project/ProjectWorkspace.module.css'
 
 interface TabDefinition {
@@ -45,6 +47,7 @@ const tabs: TabDefinition[] = [
   { id: 'heal-suggestions', label: 'Self-Healing Inbox', icon: Sparkles },
   { id: 'install', label: 'Install', icon: Download },
   { id: 'analytics', label: 'Analytics & Health', icon: BarChart3 },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
 export default function ProjectWorkspacePage() {
@@ -106,7 +109,6 @@ export default function ProjectWorkspacePage() {
     return (
       <div
         className={styles.workspacePage}
-        data-theme="dark"
         role="status"
         aria-label="Loading project workspace"
         aria-busy="true"
@@ -140,20 +142,20 @@ export default function ProjectWorkspacePage() {
 
   if (error || !project) {
     return (
-      <div className={styles.workspacePage} data-theme="dark">
+      <div className={styles.workspacePage}>
         <div className={styles.errorCard}>
-          <AlertCircle size={28} className="text-red-300" />
+          <AlertCircle size={28} className="text-[var(--danger)]" />
           <h2>Project Error</h2>
           <p>{error || 'Project not found'}</p>
           <div className={styles.errorActions}>
             <Button
-              className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-4 py-2 text-sm font-semibold text-[#f1f4f9] hover:bg-white/[0.09]"
+              className="min-h-11 rounded-[4px] border border-[var(--control)] bg-[var(--bg)] px-4 text-sm font-medium text-[var(--text)] hover:bg-[var(--surface)]"
               onPress={() => router.push('/dashboard')}
             >
               Back to Dashboard
             </Button>
             <Button
-              className="rounded-lg bg-[#182d50] px-4 py-2 text-sm font-semibold text-white hover:bg-[#203d67]"
+              className="min-h-11 rounded-[4px] bg-[var(--accent)] px-4 text-sm font-medium text-[var(--on-accent)] hover:opacity-90"
               onPress={() => loadProject()}
             >
               Retry
@@ -165,7 +167,7 @@ export default function ProjectWorkspacePage() {
   }
 
   return (
-    <div className={styles.workspacePage} data-theme="dark">
+    <div className={styles.workspacePage}>
       {/* Breadcrumb Navigation */}
       <div className={styles.breadcrumbBar}>
         <Link href="/dashboard" className={styles.breadcrumbLink} aria-label="Back to projects dashboard">
@@ -185,12 +187,12 @@ export default function ProjectWorkspacePage() {
 
           <div className={styles.metaRow}>
             <div className={styles.localeInfo}>
-              <Globe size={13} className="text-[#8d97a8]" aria-hidden="true" />
+              <Globe size={14} className="text-[var(--subtle)]" aria-hidden="true" />
               <span>Locales: {project.supported_locales.join(', ')}</span>
             </div>
             <span className={styles.metaDivider}>•</span>
-            <span className="text-xs text-[#8d97a8]">
-              Environment: <strong className="font-semibold text-[#f1f4f9] capitalize">{project.environment || 'development'}</strong>
+            <span className="text-[13px] text-[var(--muted)]">
+              Environment: <strong className="font-medium text-[var(--text)] capitalize">{project.environment || 'development'}</strong>
             </span>
           </div>
         </div>
@@ -290,6 +292,14 @@ export default function ProjectWorkspacePage() {
         )}
         {activeTab === 'analytics' && (
           <AnalyticsTab projectId={projectId} />
+        )}
+        {activeTab === 'settings' && (
+          <SettingsTab
+            key={projectId}
+            projectId={projectId}
+            project={project}
+            onProjectUpdate={setProject}
+          />
         )}
       </div>
     </div>

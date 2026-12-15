@@ -69,20 +69,43 @@ export class GuideKitSDK {
     this.sessionId = getSavedSessionId();
     this.locale = resolvedConfig.locale || getSavedLocale("en");
 
-    this.apiClient = new GuideKitApiClient(this.config.apiKey, this.config.apiUrl);
+    this.apiClient = new GuideKitApiClient(
+      this.config.apiKey,
+      this.config.apiUrl,
+      this.config.turnstileTokenProvider,
+    );
     this.telemetry = new TelemetryQueue(this.apiClient, this.sessionId);
 
-    // 2. Mount Shadow DOM Chat Widget
-    this.mountWidget();
+    // 2. Hydrate from cached manifest immediately if available (zero flash on return visits),
+    // otherwise wait for fresh manifest before mounting so the user never sees default options flash.
+    const cachedManifest = this.apiClient.getCachedManifest();
+    const cachedSnapshot = cachedManifest ? JSON.stringify(cachedManifest) : null;
+    if (cachedManifest) {
+      this.manifest = cachedManifest;
+      this.mountWidget();
+    }
 
-    // 3. Fetch & cache manifest
+    // 3. Fetch & cache live manifest
     try {
-      this.manifest = await this.apiClient.fetchManifest();
-      if (this.manifest && this.widgetEl) {
-        this.widgetEl.setManifest(this.manifest);
+      const freshManifest = await this.apiClient.fetchManifest();
+      if (freshManifest) {
+        this.manifest = freshManifest;
       }
     } catch (err) {
       console.warn("[GuideKit] Failed to load manifest:", err);
+    } finally {
+      if (!this.widgetEl) {
+        this.mountWidget();
+      } else if (this.manifest && JSON.stringify(this.manifest) !== cachedSnapshot) {
+        const manifestWidget = this.manifest.chat_settings?.widget;
+        if (manifestWidget) {
+          this.widgetEl.setOptions({
+            ...manifestWidget,
+            ...(this.config.widget || {}),
+          });
+        }
+        this.widgetEl.setManifest(this.manifest);
+      }
     }
 
     // 4. Bind route change listeners
@@ -131,6 +154,7 @@ export class GuideKitSDK {
       locale,
       debug: userConfig?.debug,
       widget: userConfig?.widget || (typeof window !== "undefined" ? (window as any).GUIDEKIT_CONFIG?.widget : undefined),
+      turnstileTokenProvider: userConfig?.turnstileTokenProvider,
     };
   }
 
@@ -143,6 +167,11 @@ export class GuideKitSDK {
       document.body.appendChild(el);
     }
 
+    const mergedWidgetOptions: GuideKitWidgetOptions = {
+      ...(this.manifest?.chat_settings?.widget || {}),
+      ...(this.config.widget || {}),
+    };
+
     this.widgetEl = el;
     this.widgetEl.init(this.manifest, this.locale, {
       onSendMessage: (msg) => this.sendMessage(msg),
@@ -152,7 +181,7 @@ export class GuideKitSDK {
         this.locale = loc;
         saveLocale(loc);
       },
-    }, this.config.widget);
+    }, mergedWidgetOptions);
   }
 
   /** Update widget presentation without remounting the SDK. */

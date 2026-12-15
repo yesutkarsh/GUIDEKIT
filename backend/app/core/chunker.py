@@ -12,14 +12,18 @@ import re
 from typing import Any
 
 
-def extract_text_from_pdf(pdf_bytes: bytes) -> list[tuple[int, str]]:
+def extract_text_from_pdf(pdf_bytes: bytes, *, max_pages: int = 300) -> list[tuple[int, str]]:
     """Extract clean text from PDF bytes, returning a list of (page_number, page_text)."""
     try:
         import pypdf
     except ImportError:
-        raise RuntimeError("pypdf is required to extract text from PDF files")
+        raise RuntimeError("pypdf is required to extract text from PDF files") from None
 
     reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+    if reader.is_encrypted:
+        raise ValueError("Encrypted PDF files are not supported")
+    if len(reader.pages) > max_pages:
+        raise ValueError(f"PDF exceeds the {max_pages}-page limit")
     pages: list[tuple[int, str]] = []
 
     for idx, page in enumerate(reader.pages, start=1):

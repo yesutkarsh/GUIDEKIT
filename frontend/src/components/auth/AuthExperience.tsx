@@ -1,5 +1,6 @@
 'use client'
 
+import '@fontsource-variable/schibsted-grotesk'
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -21,7 +22,6 @@ interface AuthExperienceProps {
 
 const copy = {
   login: {
-    eyebrow: 'GuideKit workspace',
     title: 'Welcome back',
     description: 'Sign in with Google to continue to your GuideKit workspace.',
     switchText: 'New to GuideKit?',
@@ -29,7 +29,6 @@ const copy = {
     switchPath: '/signup',
   },
   signup: {
-    eyebrow: 'Start with GuideKit',
     title: 'Create your GuideKit account',
     description: 'Continue with Google to create your account and set up your workspace.',
     switchText: 'Already have an account?',
@@ -80,7 +79,6 @@ export function AuthExperienceFallback({ mode }: AuthExperienceProps) {
   return (
     <AuthFrame>
       <div className={styles.content} aria-live="polite">
-        <p className={styles.eyebrow}>{pageCopy.eyebrow}</p>
         <h1 className={styles.title}>{pageCopy.title}</h1>
         <p className={styles.description}>{pageCopy.description}</p>
         <div className={styles.messageRegion}>
@@ -227,7 +225,6 @@ export function AuthExperience({ mode }: AuthExperienceProps) {
             <span />
             <span />
           </div>
-          <p className={styles.eyebrow}>Sign-in complete</p>
           <h1 className={styles.title}>{choosingWorkspace ? 'Choose your workspace' : 'Opening your workspace…'}</h1>
           <p className={styles.description}>
             {choosingWorkspace
@@ -242,7 +239,6 @@ export function AuthExperience({ mode }: AuthExperienceProps) {
   return (
     <AuthFrame>
       <div className={styles.content}>
-        <p className={styles.eyebrow}>{pageCopy.eyebrow}</p>
         <h1 className={styles.title}>{pageCopy.title}</h1>
         <p className={styles.description}>{pageCopy.description}</p>
 

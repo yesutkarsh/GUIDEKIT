@@ -2,24 +2,38 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
-from pathlib import Path
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access import require_project_permission
 from app.core.chunker import chunk_document_text, extract_text_from_pdf
 from app.core.config import settings
 from app.core.deps import CurrentDeveloper
 from app.core.embeddings import embed_texts
+from app.core.object_storage import object_storage
+from app.core.runtime_security import resolve_runtime_session
 from app.core.security import sha256_hex
 from app.core.utils import utcnow
 from app.db.session import get_db, get_service_db
 from app.models.project import Project, ProjectKey, ProjectOrigin
+from app.models.security import ProjectSecuritySettings
 from app.models.workflows import (
     Feature,
     FeatureEmbedding,
@@ -50,13 +64,19 @@ router = APIRouter(tags=["publisher"])
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 ServiceDbSession = Annotated[AsyncSession, Depends(get_service_db)]
 
-STORAGE_DIR = Path(__file__).resolve().parents[4] / "storage" / "manifests"
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+MAX_TEXT_BYTES = 2 * 1024 * 1024
+MAX_EXTRACTED_CHARACTERS = 2_000_000
+MAX_DOCUMENT_CHUNKS = 1_000
 
 
-async def _get_accessible_project(db: AsyncSession, project_id: uuid.UUID) -> Project:
-    project = await db.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+async def _get_accessible_project(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    developer_id: uuid.UUID,
+    permission: str = "can_view",
+) -> Project:
+    project, _ = await require_project_permission(db, developer_id, project_id, permission)  # type: ignore[arg-type]
     return project
 
 
@@ -80,7 +100,7 @@ async def sync_workflows(
     Pass 1: Ensure all features exist so prerequisite_feature_slug can be resolved.
     Pass 2: Upsert draft versions and replace their workflow_steps.
     """
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
 
     if not payload.features:
         return WorkflowSyncResponse(synced_features=0, draft_versions=[])
@@ -227,7 +247,7 @@ async def sync_knowledge(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> KnowledgeSyncResponse:
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
 
     synced_sources = 0
     indexed_chunks = 0
@@ -283,7 +303,9 @@ async def sync_knowledge(
         # Embed chunks
         if src_in.chunks:
             vectors = await embed_texts(src_in.chunks)
-            for idx, (chunk_text, vec) in enumerate(zip(src_in.chunks, vectors)):
+            for idx, (chunk_text, vec) in enumerate(
+                zip(src_in.chunks, vectors, strict=True)
+            ):
                 chunk_row = KnowledgeChunk(
                     project_id=project_id,
                     source_id=source_row.id,
@@ -324,11 +346,25 @@ async def _process_and_index_document(
     now = utcnow()
     doc_title = title or filename
     lower_fn = filename.lower()
+    if len(content_bytes) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Document exceeds the 10 MiB limit")
+    if not lower_fn.endswith((".pdf", ".txt", ".md", ".markdown")):
+        raise HTTPException(status_code=415, detail="Only PDF, TXT, and Markdown files are supported")
+    if lower_fn.endswith(".pdf") and not content_bytes.startswith(b"%PDF-"):
+        raise HTTPException(status_code=415, detail="The uploaded file is not a valid PDF")
 
     # Extract text and chunk
     all_chunks: list[dict] = []
     if lower_fn.endswith(".pdf"):
-        pages = extract_text_from_pdf(content_bytes)
+        try:
+            pages = await asyncio.wait_for(
+                asyncio.to_thread(extract_text_from_pdf, content_bytes, max_pages=300),
+                timeout=30,
+            )
+        except TimeoutError as exc:
+            raise HTTPException(status_code=422, detail="PDF processing timed out") from exc
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         for page_num, page_text in pages:
             page_chunks = chunk_document_text(page_text, page_number=page_num)
             all_chunks.extend(page_chunks)
@@ -347,6 +383,10 @@ async def _process_and_index_document(
         c["chunk_index"] = idx
 
     full_text = "\n".join(c["content"] for c in all_chunks)
+    if len(full_text) > MAX_EXTRACTED_CHARACTERS:
+        raise HTTPException(status_code=413, detail="Extracted document text exceeds 2,000,000 characters")
+    if len(all_chunks) > MAX_DOCUMENT_CHUNKS:
+        raise HTTPException(status_code=413, detail="Document exceeds the 1,000-chunk limit")
     content_hash = sha256_hex(full_text)
 
     # Embed chunks
@@ -386,7 +426,7 @@ async def _process_and_index_document(
         )
 
     # Insert chunks
-    for c, vec in zip(all_chunks, embeddings):
+    for c, vec in zip(all_chunks, embeddings, strict=True):
         chunk_row = KnowledgeChunk(
             id=uuid.uuid4(),
             project_id=project_id,
@@ -398,6 +438,15 @@ async def _process_and_index_document(
             meta=c.get("meta") or {},
         )
         db.add(chunk_row)
+
+    extension = ".pdf" if lower_fn.endswith(".pdf") else (".md" if lower_fn.endswith((".md", ".markdown")) else ".txt")
+    storage_key = f"documents/{project_id}/{source_row.id}/original{extension}"
+    await object_storage.put(
+        storage_key,
+        content_bytes,
+        content_type="application/pdf" if extension == ".pdf" else "text/plain; charset=utf-8",
+    )
+    source_row.uri = storage_key
 
     await db.commit()
     return KnowledgeUploadResponse(
@@ -418,7 +467,7 @@ async def list_project_knowledge(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> list[KnowledgeSourceItem]:
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_view")
 
     sources = (
         await db.execute(
@@ -460,8 +509,10 @@ async def index_knowledge_text(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> KnowledgeUploadResponse:
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
     content_bytes = payload.content.encode("utf-8")
+    if len(content_bytes) > MAX_TEXT_BYTES:
+        raise HTTPException(status_code=413, detail="Text content exceeds the 2 MiB limit")
     return await _process_and_index_document(
         db=db,
         project_id=project_id,
@@ -483,12 +534,19 @@ async def upload_knowledge_file(
     project_id: uuid.UUID,
     developer: CurrentDeveloper,
     db: DbSession,
-    file: UploadFile = File(...),
+    file: UploadFile = File(...),  # noqa: B008 - FastAPI dependency marker
     title: str | None = Form(default=None),
     locale: str = Form(default="en"),
 ) -> KnowledgeUploadResponse:
-    await _get_accessible_project(db, project_id)
-    content = await file.read()
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
+    chunks: list[bytes] = []
+    total = 0
+    while part := await file.read(64 * 1024):
+        total += len(part)
+        if total > MAX_DOCUMENT_BYTES:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Document exceeds the 10 MiB limit")
+        chunks.append(part)
+    content = b"".join(chunks)
     filename = file.filename or "uploaded_document"
     return await _process_and_index_document(
         db=db,
@@ -512,14 +570,16 @@ async def upload_knowledge_json(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> KnowledgeUploadResponse:
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
     try:
-        content_bytes = base64.b64decode(payload.content_base64)
+        content_bytes = base64.b64decode(payload.content_base64, validate=True)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid base64 payload",
         ) from exc
+    if len(content_bytes) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Document exceeds the 10 MiB limit")
 
     return await _process_and_index_document(
         db=db,
@@ -543,7 +603,7 @@ async def delete_knowledge_source(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> None:
-    await _get_accessible_project(db, project_id)
+    await _get_accessible_project(db, project_id, developer.id, "can_edit")
     source = await db.scalar(
         select(KnowledgeSource).where(
             KnowledgeSource.id == source_id,
@@ -573,7 +633,22 @@ async def publish_manifest(
     developer: CurrentDeveloper,
     db: DbSession,
 ) -> ManifestPublishResponse:
-    project = await _get_accessible_project(db, project_id)
+    project = await _get_accessible_project(db, project_id, developer.id, "can_publish")
+    security_policy = await db.get(ProjectSecuritySettings, project_id)
+    origin_count = await db.scalar(
+        select(func.count(ProjectOrigin.id)).where(ProjectOrigin.project_id == project_id)
+    ) or 0
+    if (
+        settings.environment != "development"
+        and (security_policy is None or security_policy.quota_preset is None or origin_count == 0)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "security_configuration_required",
+                "message": "Configure at least one Origin and traffic limits before publishing",
+            },
+        )
     now = utcnow()
 
     # Step 1: Promote drafts to published
@@ -645,7 +720,7 @@ async def publish_manifest(
 
             if texts_to_embed:
                 vectors = await embed_texts(texts_to_embed)
-                for src_text, vec in zip(texts_to_embed, vectors):
+                for src_text, vec in zip(texts_to_embed, vectors, strict=True):
                     emb_row = FeatureEmbedding(
                         project_id=project_id,
                         feature_version_id=pv.id,
@@ -742,11 +817,7 @@ async def publish_manifest(
     byte_size = len(manifest_bytes)
     storage_key = f"manifests/{project_id}/manifest_v{next_ver}.json"
 
-    # Save to local storage
-    project_storage = STORAGE_DIR / str(project_id)
-    project_storage.mkdir(parents=True, exist_ok=True)
-    (project_storage / f"manifest_v{next_ver}.json").write_bytes(manifest_bytes)
-    (project_storage / "latest.json").write_bytes(manifest_bytes)
+    await object_storage.put(storage_key, manifest_bytes, content_type="application/json")
 
     # In PostgreSQL: set previous is_current = FALSE, insert new row with is_current = TRUE
     await db.execute(
@@ -785,7 +856,7 @@ async def publish_manifest(
         feature_count=new_manifest.feature_count,
         published_features=new_manifest.feature_count,
         storage_key=new_manifest.storage_key,
-        manifest_url=f"/sdk/manifest",
+        manifest_url="/sdk/manifest",
         published_at=new_manifest.published_at,
     )
 
@@ -797,53 +868,9 @@ async def publish_manifest(
 async def _resolve_sdk_project_key(
     request: Request,
     db: AsyncSession,
-) -> tuple[ProjectKey, Project]:
-    """Resolve project and publishable key from X-GuideKit-Key, Bearer token, or query param."""
-    raw_key = request.headers.get("x-guidekit-key")
-    if not raw_key:
-        auth_hdr = request.headers.get("authorization", "")
-        if auth_hdr.lower().startswith("bearer "):
-            raw_key = auth_hdr[7:].strip()
-    if not raw_key:
-        raw_key = request.query_params.get("publishable_key")
-
-    if not raw_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing publishable key (provide X-GuideKit-Key header or publishable_key param)",
-        )
-
-    key_hash = sha256_hex(raw_key)
-    key_row = (
-        await db.execute(
-            select(ProjectKey).where(
-                ProjectKey.key_hash == key_hash,
-                ProjectKey.key_type == "publishable",
-                ProjectKey.revoked_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-
-    if key_row is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked API key")
-
-    # Origin verification
-    origin = (request.headers.get("origin") or "").rstrip("/")
-    if origin:
-        allowed = await db.scalar(
-            select(ProjectOrigin.id).where(
-                ProjectOrigin.project_id == key_row.project_id,
-                ProjectOrigin.origin == origin,
-            )
-        )
-        if allowed is None:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Origin not allowed for this project")
-
-    project = await db.get(Project, key_row.project_id)
-    if project is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-
-    return key_row, project
+) -> tuple[ProjectKey | None, Project, str]:
+    context = await resolve_runtime_session(request, db)
+    return context.key, context.project, context.origin
 
 
 @router.get(
@@ -855,7 +882,7 @@ async def get_sdk_manifest(
     db: ServiceDbSession,
 ) -> Response:
     """Deliver compiled manifest with ETag caching and 304 Not Modified support."""
-    key_row, project = await _resolve_sdk_project_key(request, db)
+    key_row, project, origin = await _resolve_sdk_project_key(request, db)
 
     manifest_row = (
         await db.execute(
@@ -869,18 +896,17 @@ async def get_sdk_manifest(
     if manifest_row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No published manifest found")
 
-    # Touch key last_used_at
-    key_row.last_used_at = utcnow()
-    await db.commit()
+    if key_row is not None:
+        key_row.last_used_at = utcnow()
+        await db.flush()
 
     # Check ETag (If-None-Match)
-    raw_origin = request.headers.get("origin")
     res_headers: dict[str, str] = {
         "ETag": manifest_row.etag,
-        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+        "Cache-Control": "private, no-cache",
+        "Access-Control-Allow-Origin": origin,
+        "Vary": "Origin",
     }
-    if raw_origin:
-        res_headers["Access-Control-Allow-Origin"] = raw_origin
 
     if_none_match = request.headers.get("if-none-match")
     if if_none_match and if_none_match.strip() == manifest_row.etag:
@@ -889,12 +915,15 @@ async def get_sdk_manifest(
             headers=res_headers,
         )
 
-    # Read manifest bytes from disk or assemble
-    latest_file = STORAGE_DIR / str(project.id) / "latest.json"
-    if latest_file.is_file():
-        content_bytes = latest_file.read_bytes()
-    else:
-        # Fallback: read specific version or assemble minimal representation
+    try:
+        if not isinstance(manifest_row.storage_key, str):
+            raise FileNotFoundError
+        content_bytes = await object_storage.get(manifest_row.storage_key)
+    except (FileNotFoundError, KeyError):
+        if settings.environment != "development":
+            raise HTTPException(
+                status_code=503, detail="Published manifest storage is unavailable"
+            ) from None
         content_bytes = json.dumps(
             {
                 "manifest_version": manifest_row.manifest_version,
@@ -904,6 +933,9 @@ async def get_sdk_manifest(
                 "framework": project.framework,
                 "default_locale": project.default_locale,
                 "supported_locales": project.supported_locales,
+                "chat_settings": project.chat_settings
+                if isinstance(getattr(project, "chat_settings", None), dict)
+                else {},
                 "published_at": manifest_row.published_at.isoformat(),
                 "features": [],
             }

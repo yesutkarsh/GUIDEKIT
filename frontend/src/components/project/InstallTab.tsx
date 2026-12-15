@@ -12,6 +12,7 @@ import type { ApiKey, Project, ProjectOrigin } from '@/lib/types'
 import { CopyButton } from '@/components/ui/CopyButton'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { HoldButton } from '@/components/ui/HoldButton'
+import { useLandingTheme } from '@/components/landing/LandingTheme'
 import styles from './InstallTab.module.css'
 
 interface InstallTabProps { project: Project }
@@ -128,12 +129,13 @@ export function scriptSnippet(key: string, locale: string): string {
 }
 
 function CodeBlock({ code, file }: { code: string; file: string }) {
+  const { resolvedTheme } = useLandingTheme()
   return <div className={styles.codeBlock}>
     <div className={styles.codeHeader}>
       <span><Terminal size={14} aria-hidden="true" />{file}</span>
       <CopyButton text={code} size={15} />
     </div>
-    <CodeEditor file={file} code={code} />
+    <CodeEditor file={file} code={code} theme={resolvedTheme} />
   </div>
 }
 

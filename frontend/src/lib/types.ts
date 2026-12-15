@@ -30,6 +30,62 @@ export interface Project {
   archived_at: string | null
 }
 
+export interface ProjectCapabilities {
+  can_view: boolean
+  can_edit: boolean
+  can_publish: boolean
+  can_manage_runtime: boolean
+  can_manage_access: boolean
+  can_delete: boolean
+  is_workspace_owner: boolean
+}
+
+export interface ProjectMember {
+  developer_id: string
+  email: string
+  display_name: string | null
+  workspace_role: string
+  capabilities: ProjectCapabilities
+}
+
+export interface ProjectAccess {
+  current_user: ProjectCapabilities
+  members: ProjectMember[]
+}
+
+export interface ProjectSecuritySettings {
+  country_mode: 'worldwide' | 'allowlist'
+  allowed_countries: string[]
+  quota_preset: 'strict' | 'balanced' | 'custom' | null
+  messages_per_minute: number | null
+  messages_per_session_day: number | null
+  messages_per_project_day: number | null
+  configured: boolean
+  configured_at: string | null
+}
+
+export interface ProjectPermissionInput {
+  can_view: boolean
+  can_edit: boolean
+  can_publish: boolean
+  can_manage_runtime: boolean
+  can_manage_access: boolean
+  can_delete: boolean
+}
+
+export interface WorkspaceInvitation {
+  id: string
+  org_id: string
+  project_id: string | null
+  email: string
+  permissions: ProjectPermissionInput
+  invite_url: string | null
+  created_at: string
+  expires_at: string
+  accepted_at: string | null
+  revoked_at: string | null
+}
+
 export type ProjectEnvironment = 'development' | 'staging' | 'production'
 
 export type ProjectBackgroundId =

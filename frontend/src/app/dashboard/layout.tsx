@@ -1,5 +1,6 @@
 'use client'
 
+import '@fontsource-variable/schibsted-grotesk'
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { AppShell } from '@astryxdesign/core/AppShell'
@@ -16,6 +17,7 @@ import {
 import { Sidebar } from '@/components/layout/Sidebar'
 import { TopBar } from '@/components/layout/TopBar'
 import { AuthRecovery } from '@/components/auth/AuthRecovery'
+import { LandingThemeProvider } from '@/components/landing/LandingTheme'
 import styles from '@/components/dashboard/DashboardShell.module.css'
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -86,20 +88,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!isAuthenticated) return null
 
   return (
-    <DashboardWorkspaceProvider>
-      <Toast.Provider placement="bottom end" maxVisibleToasts={3} />
-      <AppShell
-        className={styles.shell}
-        data-astryx-theme="neutral"
-        variant="surface"
-        height="fill"
-        contentPadding={0}
-        mobileNav={false}
-        sideNav={isMobile || isProjectRoute ? undefined : <div className={styles.desktopSide}><Sidebar /></div>}
-        topNav={<TopBar />}
-      >
-        <div className={`${styles.main} ${isProjectRoute ? styles.projectMain : ''}`}>{children}</div>
-      </AppShell>
-    </DashboardWorkspaceProvider>
+    <LandingThemeProvider>
+      <DashboardWorkspaceProvider>
+        <Toast.Provider placement="bottom end" maxVisibleToasts={3} />
+        <AppShell
+          className={styles.shell}
+          data-project-route={isProjectRoute ? 'true' : undefined}
+          data-astryx-theme="neutral"
+          variant="surface"
+          height="fill"
+          contentPadding={0}
+          mobileNav={false}
+          sideNav={isMobile || isProjectRoute ? undefined : <div className={styles.desktopSide}><Sidebar /></div>}
+          topNav={<TopBar />}
+        >
+          <div className={`${styles.main} ${isProjectRoute ? styles.projectMain : ''}`}>{children}</div>
+        </AppShell>
+      </DashboardWorkspaceProvider>
+    </LandingThemeProvider>
   )
 }

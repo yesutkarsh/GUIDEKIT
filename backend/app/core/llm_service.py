@@ -37,6 +37,24 @@ _WORKFLOW_ACTION_KEYWORDS = {
 _GREETINGS = {"hi", "hello", "hey", "namaste", "good morning", "good evening", "thanks", "thank you"}
 
 
+def _related_feature_slug(
+    user_message: str, available_features: list[dict[str, Any]]
+) -> str | None:
+    """Return a grounded related workflow, never a made-up feature slug."""
+    msg_lower = user_message.lower()
+    for feature in available_features:
+        slug = str(feature.get("slug") or "")
+        title = str(feature.get("title") or "").lower()
+        keywords = {
+            word
+            for word in re.split(r"[^a-z0-9]+", f"{slug} {title}")
+            if len(word) > 2
+        }
+        if slug and (slug.lower() in msg_lower or any(word in msg_lower for word in keywords)):
+            return slug
+    return None
+
+
 def _heuristic_disambiguate(
     user_message: str,
     locale: str,
@@ -67,14 +85,7 @@ def _heuristic_disambiguate(
         top_chunk = retrieved_chunks[0]
         content_text = top_chunk.get("content", "")
         # Find matching feature if mentioned
-        suggested_slug = None
-        for feat in available_features:
-            f_slug = feat.get("slug", "")
-            f_title = feat.get("title", "").lower()
-            slug_words = [w for w in f_slug.replace("-", " ").split() if len(w) > 2]
-            if f_slug in msg_lower or (f_title and f_title in msg_lower) or any(w in msg_lower for w in slug_words):
-                suggested_slug = f_slug
-                break
+        suggested_slug = _related_feature_slug(user_message, available_features)
 
         reply = (
             f"दस्तावेज़ों के अनुसार: {content_text}"
@@ -258,10 +269,14 @@ Respond with ONLY valid JSON with keys:
                 data = resp.json()
                 raw_content = data["choices"][0]["message"]["content"]
                 parsed = json.loads(raw_content)
+                intent = parsed.get("intent", "out_of_scope")
+                suggestion = parsed.get("suggested_tour_slug")
+                if intent == "rag_answer" and not suggestion:
+                    suggestion = _related_feature_slug(user_message, available_features)
                 return {
-                    "intent": parsed.get("intent", "out_of_scope"),
+                    "intent": intent,
                     "matched_feature_slug": parsed.get("matched_feature_slug"),
-                    "suggested_tour_slug": parsed.get("suggested_tour_slug"),
+                    "suggested_tour_slug": suggestion,
                     "reply": parsed.get("reply", ""),
                 }
     except Exception as exc:

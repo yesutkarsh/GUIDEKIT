@@ -9,6 +9,7 @@ import { Drawer } from '@heroui/react/drawer'
 import { Dropdown } from '@heroui/react/dropdown'
 import { useAuth } from '@/contexts/AuthContext'
 import { Sidebar } from './Sidebar'
+import { MinimalThemeToggle } from '@/components/landing/LandingTheme'
 import styles from '@/components/dashboard/DashboardShell.module.css'
 
 function titleForPath(pathname: string) {
@@ -67,21 +68,31 @@ export function TopBar() {
         )}
       </div>
 
-      <Dropdown>
-        <Dropdown.Trigger className={styles.avatarButton} aria-label="Open account menu">
-          <Avatar className={styles.avatar} size="sm"><Avatar.Fallback>{initials}</Avatar.Fallback></Avatar>
-        </Dropdown.Trigger>
-        <Dropdown.Popover className={styles.menuPopover} placement="bottom end">
-          <div className={styles.profileHeader}>
-            <div className={styles.profileName}>{displayName}</div>
-            <div className={styles.profileEmail}>{developer?.email}</div>
-          </div>
-          <Dropdown.Menu aria-label="Account" onAction={handleProfileAction}>
-            <Dropdown.Item id="settings" className={styles.menuItem} textValue="Account settings"><Settings size={16} /> Account settings</Dropdown.Item>
-            <Dropdown.Item id="logout" className={`${styles.menuItem} ${styles.menuItemDanger}`} textValue="Sign out"><LogOut size={16} /> Sign out</Dropdown.Item>
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
+      <div className={styles.topBarActions}>
+        <MinimalThemeToggle />
+        <Dropdown>
+          <Dropdown.Trigger className={styles.avatarButton} aria-label="Open account menu">
+            <Avatar className={styles.avatar} size="sm"><Avatar.Fallback>{initials}</Avatar.Fallback></Avatar>
+          </Dropdown.Trigger>
+          <Dropdown.Popover
+            className={
+              isProjectRoute
+                ? `${styles.menuPopover} ${styles.menuPopoverProject}`
+                : styles.menuPopover
+            }
+            placement="bottom end"
+          >
+            <div className={styles.profileHeader}>
+              <div className={styles.profileName}>{displayName}</div>
+              <div className={styles.profileEmail}>{developer?.email}</div>
+            </div>
+            <Dropdown.Menu aria-label="Account" onAction={handleProfileAction}>
+              <Dropdown.Item id="settings" className={styles.menuItem} textValue="Account settings"><Settings size={16} /> Account settings</Dropdown.Item>
+              <Dropdown.Item id="logout" className={`${styles.menuItem} ${styles.menuItemDanger}`} textValue="Sign out"><LogOut size={16} /> Sign out</Dropdown.Item>
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </div>
     </header>
   )
 }

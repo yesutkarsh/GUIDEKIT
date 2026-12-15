@@ -12,6 +12,8 @@ interface CodeEditorProps {
   code: string
   file: string
   language?: string
+  fixedHeight?: number | string
+  theme?: 'light' | 'dark'
 }
 
 function languageForFile(file: string): string {
@@ -25,11 +27,16 @@ function languageForFile(file: string): string {
   return 'plaintext'
 }
 
-export function CodeEditor({ code, file, language }: CodeEditorProps) {
+export function CodeEditor({ code, file, language, fixedHeight, theme = 'dark' }: CodeEditorProps) {
   const [enabled, setEnabled] = useState(false)
   const [editorReady, setEditorReady] = useState(false)
   const resolvedLanguage = language || languageForFile(file)
-  const height = useMemo(() => `${Math.min(420, Math.max(78, code.split('\n').length * 20 + 32))}px`, [code])
+  const height = useMemo(() => {
+    if (fixedHeight !== undefined) {
+      return typeof fixedHeight === 'number' ? `${fixedHeight}px` : fixedHeight
+    }
+    return `${Math.min(420, Math.max(78, code.split('\n').length * 20 + 32))}px`
+  }, [code, fixedHeight])
 
   useEffect(() => {
     let idleId: number | undefined
@@ -48,12 +55,14 @@ export function CodeEditor({ code, file, language }: CodeEditorProps) {
     }
   }, [])
 
-  return <div className={styles.editorShell} style={{ height }}>
-    <pre className={`${styles.fallback} ${editorReady ? styles.fallbackHidden : ''}`} aria-hidden={editorReady}><code>{code}</code></pre>
+  const isLight = theme === 'light'
+
+  return <div className={`${styles.editorShell} ${isLight ? styles.editorShellLight : ''}`} style={{ height }}>
+    <pre className={`${styles.fallback} ${isLight ? styles.fallbackLight : ''} ${editorReady ? styles.fallbackHidden : ''}`} aria-hidden={editorReady}><code>{code}</code></pre>
     {enabled && <MonacoEditor
       height="100%"
       language={resolvedLanguage}
-      theme="vs-dark"
+      theme={isLight ? 'vs' : 'vs-dark'}
       value={code}
       onMount={() => setEditorReady(true)}
       loading={<span className={styles.loading}>Loading editor…</span>}

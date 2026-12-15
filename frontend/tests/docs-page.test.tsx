@@ -28,4 +28,22 @@ describe('DocsPage', () => {
     expect(screen.getByText(/createApp\(App\)/)).toBeDefined()
     expect(screen.queryByText(/GuideKitProvider/)).toBeNull()
   })
+
+  it('switches between light, dark, and system themes from the docs navbar', () => {
+    window.localStorage.removeItem('theme')
+    delete document.documentElement.dataset.theme
+
+    render(<DocsPage />)
+
+    const darkBtn = screen.getByRole('button', { name: 'Dark theme' })
+    const lightBtn = screen.getByRole('button', { name: 'Light theme' })
+
+    fireEvent.click(darkBtn)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('theme')).toBe('dark')
+
+    fireEvent.click(lightBtn)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem('theme')).toBe('light')
+  })
 })

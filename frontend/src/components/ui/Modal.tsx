@@ -44,14 +44,14 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = '500px' }: 
     >
       <div
         style={{
-          backgroundColor: '#121316',
-          border: '1px solid #1F2229',
-          borderRadius: '14px',
+          backgroundColor: 'var(--raised, #121316)',
+          border: '1px solid var(--line, #1F2229)',
+          borderRadius: 'var(--radius-overlay, 14px)',
           width: '100%',
           maxWidth,
           maxHeight: '90vh',
           overflowY: 'auto',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.6)',
+          boxShadow: '0 24px 64px rgba(0,0,0,0.4)',
         }}
       >
         {title && (
@@ -61,19 +61,20 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = '500px' }: 
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '20px 24px',
-              borderBottom: '1px solid #1F2229',
+              borderBottom: '1px solid var(--line, #1F2229)',
             }}
           >
-            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#FFFFFF' }}>
+            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text, #FFFFFF)' }}>
               {title}
             </h2>
             <button
               onClick={onClose}
+              aria-label="Close dialog"
               style={{
                 background: 'none',
                 border: 'none',
                 cursor: 'pointer',
-                color: '#8E929F',
+                color: 'var(--muted, #8E929F)',
                 padding: '4px',
                 display: 'flex',
                 borderRadius: '6px',

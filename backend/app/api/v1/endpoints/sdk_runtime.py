@@ -11,20 +11,21 @@ import json
 import re
 import uuid
 from datetime import date, timedelta
-from typing import Annotated, Any
-from urllib.parse import urlparse
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from sqlalchemy import func, select, update
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.embeddings import embed_texts
 from app.core.llm_service import classify_intent_and_answer_with_llm
-from app.core.security import sha256_hex
+from app.core.runtime_security import enforce_rate_limit, hashed_network, resolve_runtime_session
 from app.core.utils import utcnow
 from app.db.session import get_service_db
-from app.models.project import Project, ProjectKey, ProjectOrigin
+from app.models.project import Project, ProjectKey
+from app.models.security import ProjectSecuritySettings
 from app.models.workflows import (
     ChatMessage,
     ChatSession,
@@ -65,61 +66,51 @@ ServiceDbSession = Annotated[AsyncSession, Depends(get_service_db)]
 async def _resolve_sdk_key_and_origin(
     request: Request,
     db: AsyncSession,
-) -> tuple[ProjectKey, Project, str | None]:
-    """Resolve and authenticate publishable key and validate Origin header."""
-    raw_key = request.headers.get("x-guidekit-key")
-    if not raw_key:
-        auth_hdr = request.headers.get("authorization", "")
-        if auth_hdr.lower().startswith("bearer "):
-            raw_key = auth_hdr[7:].strip()
-    if not raw_key:
-        raw_key = request.query_params.get("publishable_key")
+) -> tuple[ProjectKey | None, Project, str]:
+    """Resolve a production SDK session (or a scoped key in local development)."""
+    context = await resolve_runtime_session(request, db)
+    return context.key, context.project, context.origin
 
-    if not raw_key:
+
+async def _enforce_chat_limits(
+    request: Request,
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    session_key: str,
+) -> None:
+    if settings.environment == "development":
+        return
+    policy = await db.get(ProjectSecuritySettings, project_id)
+    if policy is None or policy.quota_preset is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing publishable key (provide X-GuideKit-Key header or publishable_key param)",
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "security_configuration_required", "message": "Traffic limits must be configured before chat can run"},
         )
-
-    key_hash = sha256_hex(raw_key)
-    key_row = (
-        await db.execute(
-            select(ProjectKey).where(
-                ProjectKey.key_hash == key_hash,
-                ProjectKey.key_type.in_(["publishable", "publishable_live", "publishable_test"]),
-                ProjectKey.revoked_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-
-    if key_row is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or revoked publishable key",
-        )
-
-    origin = (request.headers.get("origin") or "").rstrip("/")
-    if origin:
-        allowed = await db.scalar(
-            select(ProjectOrigin.id).where(
-                ProjectOrigin.project_id == key_row.project_id,
-                ProjectOrigin.origin == origin,
-            )
-        )
-        if allowed is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Origin '{origin}' is not allowed for this project",
-            )
-
-    project = await db.get(Project, key_row.project_id)
-    if project is None or project.archived_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found or archived")
-
-    key_row.last_used_at = utcnow()
-    await db.flush()
-
-    return key_row, project, origin or None
+    network = hashed_network(request)
+    await enforce_rate_limit(
+        db,
+        bucket=f"chat-ip:{project_id}:{network}",
+        limit=60,
+        window_seconds=60,
+    )
+    await enforce_rate_limit(
+        db,
+        bucket=f"chat-session-minute:{project_id}:{session_key}",
+        limit=policy.messages_per_minute or 1,
+        window_seconds=60,
+    )
+    await enforce_rate_limit(
+        db,
+        bucket=f"chat-session-day:{project_id}:{session_key}",
+        limit=policy.messages_per_session_day or 10,
+        window_seconds=86_400,
+    )
+    await enforce_rate_limit(
+        db,
+        bucket=f"chat-project-day:{project_id}",
+        limit=policy.messages_per_project_day or 100,
+        window_seconds=86_400,
+    )
 
 
 def _clean_path(path: str) -> str:
@@ -172,7 +163,7 @@ GREETING_WORDS = {
 STOP_WORDS = {
     "a", "an", "the", "in", "on", "at", "to", "for", "of", "and", "or", "is",
     "are", "how", "do", "i", "can", "what", "where", "my", "me", "you", "it",
-    "with", "while", "please", "kaise", "kare", "karna", "hai", "me", "ko"
+    "with", "while", "please", "kaise", "kare", "karna", "hai", "ko"
 }
 
 
@@ -210,6 +201,12 @@ async def sdk_chat(
     """Process end-user chat message, classify intent, stitch prerequisite flows, or fallback to RAG."""
     key_row, project, origin = await _resolve_sdk_key_and_origin(request, db)
     project_id = project.id
+    await _enforce_chat_limits(
+        request,
+        db,
+        project_id,
+        request.headers.get("authorization", "")[-64:] or payload.visitor_id[:128],
+    )
     now = utcnow()
     user_msg_clean = payload.message.strip()
     target_locale = payload.locale if payload.locale in project.supported_locales else project.default_locale
@@ -355,7 +352,7 @@ async def sdk_chat(
             # Cosine similarity between L2-normalized vectors: dot product
             v1 = query_vec
             v2 = emb.embedding
-            dot = sum(a * b for a, b in zip(v1, v2))
+            dot = sum(a * b for a, b in zip(v1, v2, strict=True))
             norm1 = sum(a * a for a in v1) ** 0.5
             norm2 = sum(b * b for b in v2) ** 0.5
             sim = dot / (norm1 * norm2) if norm1 > 0 and norm2 > 0 else 0.0
@@ -405,7 +402,7 @@ async def sdk_chat(
 
     scored_chunks: list[tuple[float, KnowledgeChunk, KnowledgeSource]] = []
     for chunk, source in chunks_rows:
-        dot = sum(a * b for a, b in zip(query_vec, chunk.embedding))
+        dot = sum(a * b for a, b in zip(query_vec, chunk.embedding, strict=True))
         n1 = sum(a * a for a in query_vec) ** 0.5
         n2 = sum(b * b for b in chunk.embedding) ** 0.5
         v_sim = dot / (n1 * n2) if n1 > 0 and n2 > 0 else 0.0

@@ -13,8 +13,6 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '@/lib/api'
-import { Badge } from '@/components/ui/Badge'
-import { FuseButton } from '@/components/ui/FuseButton'
 import { Spinner } from '@heroui/react/spinner'
 import { Alert } from '@heroui/react/alert'
 import { Skeleton } from '@heroui/react/skeleton'
@@ -103,10 +101,10 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
   if (loading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-20 w-full rounded-xl" />
-        <Skeleton className="h-20 w-full rounded-xl" />
-        <Skeleton className="h-20 w-full rounded-xl" />
+        <Skeleton className="h-16 w-full rounded-[6px]" />
+        <Skeleton className="h-20 w-full rounded-[6px]" />
+        <Skeleton className="h-20 w-full rounded-[6px]" />
+        <Skeleton className="h-20 w-full rounded-[6px]" />
       </div>
     )
   }
@@ -148,19 +146,19 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
 
         <Tooltip>
           <Tooltip.Trigger>
-            <div>
-              <FuseButton
-                variant="primary"
-                size="md"
-                onClick={handlePublish}
-                disabled={publishing || features.length === 0}
-                isLoading={publishing}
-                loadingText="Compiling & Publishing..."
-                icon={<UploadCloud size={15} strokeWidth={2} aria-hidden="true" />}
-              >
-                Publish Manifest to CDN {draftCount > 0 ? `(${draftCount} Drafts)` : ''}
-              </FuseButton>
-            </div>
+            <button
+              type="button"
+              onClick={handlePublish}
+              disabled={publishing || features.length === 0}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-[4px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {publishing ? <Spinner size="sm" color="current" /> : <UploadCloud size={15} strokeWidth={1.75} aria-hidden="true" />}
+              <span>
+                {publishing
+                  ? 'Compiling & Publishing…'
+                  : `Publish Manifest to CDN${draftCount > 0 ? ` (${draftCount} Drafts)` : ''}`}
+              </span>
+            </button>
           </Tooltip.Trigger>
           <Tooltip.Content>
             {draftCount > 0
@@ -172,20 +170,20 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
 
       {/* Publish Success Banner */}
       {publishResult && (
-        <div className="flex items-center justify-between p-4 bg-[#52a9ff]/[0.12] border border-[#52a9ff]/[0.5] rounded-xl text-[#75bbef]">
+        <div className="flex items-center justify-between rounded-[6px] border border-[var(--accent)]/40 bg-[var(--surface)] p-4 text-[var(--text)]">
           <div className="flex items-center gap-3">
-            <CheckCircle2 size={18} className="text-[#75bbef] shrink-0" aria-hidden="true" />
-            <div className="text-xs text-[#f1f4f9]">
-              <span className="font-semibold text-[#75bbef]">
+            <CheckCircle2 size={18} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+            <div className="text-xs text-[var(--muted)]">
+              <span className="font-semibold text-[var(--text)]">
                 Manifest v{publishResult.manifest_version} successfully deployed!
               </span>{' '}
               Compiled {publishResult.feature_count} features ({publishResult.byte_size} bytes).
-              ETag: <code className="font-mono bg-[#171c25] px-1.5 py-0.5 rounded border border-white/[0.11] text-[#f1f4f9]">{publishResult.etag}</code>
+              ETag: <code className="rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[var(--text)]">{publishResult.etag}</code>
             </div>
           </div>
           <button
             onClick={() => setPublishResult(null)}
-            className="text-[#8d97a8] hover:text-[#f1f4f9] p-1 rounded transition-colors"
+            className="rounded-[4px] p-1 text-[var(--subtle)] transition-colors hover:text-[var(--text)]"
             aria-label="Dismiss success message"
           >
             <X size={16} />
@@ -195,14 +193,14 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
 
       {/* Publish Error Banner */}
       {publishError && (
-        <div className="flex items-center justify-between p-4 bg-red-500/[0.08] border border-red-400/25 rounded-xl text-red-200">
+        <div className="flex items-center justify-between rounded-[6px] border border-[var(--danger)]/35 bg-[var(--danger)]/10 p-4 text-[var(--danger)]">
           <div className="flex items-center gap-2 text-xs">
             <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
             <span>{publishError}</span>
           </div>
           <button
             onClick={() => setPublishError(null)}
-            className="text-red-200 hover:opacity-75 p-1"
+            className="p-1 text-[var(--danger)] hover:opacity-75"
             aria-label="Dismiss error"
           >
             <X size={16} />
@@ -214,7 +212,7 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
       {features.length === 0 ? (
         <div className={styles.emptyStateCard}>
           <div className={styles.emptyStateIcon}>
-            <Layers size={22} strokeWidth={2} aria-hidden="true" />
+            <Layers size={22} strokeWidth={1.75} aria-hidden="true" />
           </div>
           <h2 className={styles.emptyStateTitle}>No workflows captured yet</h2>
           <p className={styles.emptyStateText}>
@@ -223,16 +221,16 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
           </p>
         </div>
       ) : (
-        <div className="bg-[#171c25] border border-white/[0.11] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(23,26,24,0.02)]">
+        <div className="overflow-hidden rounded-[6px] border border-[var(--line)] bg-[var(--surface)]">
           {/* Table Header Row */}
-          <div className="hidden sm:grid grid-cols-[1fr_120px_100px_40px] items-center px-5 py-3 bg-[#131820] border-b border-white/[0.11] text-xs font-semibold text-[#8d97a8] uppercase tracking-wider">
-            <span>Workflow / Identifier</span>
+          <div className="hidden grid-cols-[1fr_120px_100px_40px] items-center border-b border-[var(--line)] bg-[var(--bg)] px-5 py-3 text-xs font-medium text-[var(--subtle)] sm:grid">
+            <span>Workflow</span>
             <span>Status</span>
             <span>Steps</span>
-            <span className="text-right sr-only">View</span>
+            <span className="sr-only text-right">View</span>
           </div>
 
-          <div role="list" aria-label="Workflow list" className="divide-y divide-white/[0.08]">
+          <div role="list" aria-label="Workflow list" className="divide-y divide-[var(--line)]">
             {features.map((feature) => {
               const isPublished = !!feature.published_version
               const isDraft = !!feature.draft_version
@@ -246,46 +244,51 @@ export function FeaturesTab({ projectId, onPublished }: FeaturesTabProps) {
                   tabIndex={0}
                   onClick={() => handleOpen(feature)}
                   onKeyDown={(e) => handleKeyDown(e, feature)}
-                  className="grid grid-cols-1 sm:grid-cols-[1fr_120px_100px_40px] items-center px-5 py-4 hover:bg-[#131820] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#52a9ff] focus-visible:ring-inset gap-3 sm:gap-0"
+                  className="grid cursor-pointer grid-cols-1 items-center gap-3 px-5 py-4 transition-colors hover:bg-[var(--raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] sm:grid-cols-[1fr_120px_100px_40px] sm:gap-0"
                   aria-label={`Workflow ${feature.slug}, ${feature.step_count} steps`}
                 >
-                  {/* Left Column: Icon + Slug + Auth */}
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-[#1b222d] border border-white/[0.11] flex items-center justify-center text-[#b8c0ce] shrink-0">
-                      <Layers size={16} strokeWidth={1.75} aria-hidden="true" />
-                    </div>
+                  {/* Left Column: Slug + Auth */}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <code className="rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-2 py-0.5 font-mono text-xs font-medium text-[var(--text)]">
+                      {feature.slug}
+                    </code>
 
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <code className="font-mono text-xs font-semibold text-[#f1f4f9] bg-[#131820] px-2 py-0.5 rounded border border-white/[0.11]">
-                        {feature.slug}
-                      </code>
-
-                      {requiresAuth && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1b222d] border border-white/[0.11] text-[11px] font-medium text-[#8d97a8]" title="Requires authenticated user session">
-                          <Lock size={10} aria-hidden="true" />
-                          <span>Auth required</span>
-                        </span>
-                      )}
-                    </div>
+                    {requiresAuth && (
+                      <span className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--subtle)]" title="Requires authenticated user session">
+                        <Lock size={10} aria-hidden="true" />
+                        <span>Auth required</span>
+                      </span>
+                    )}
                   </div>
 
                   {/* Status Column */}
                   <div className="flex items-center">
-                    {isPublished && <Badge variant="primary">Published</Badge>}
-                    {isDraft && <Badge variant="amber">Draft</Badge>}
-                    {!isPublished && !isDraft && <Badge variant="gray">No Version</Badge>}
+                    {isPublished && (
+                      <span className="inline-flex h-6 items-center rounded-[4px] border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-2 text-[11px] font-medium text-[var(--accent)]">
+                        Published
+                      </span>
+                    )}
+                    {isDraft && (
+                      <span className="inline-flex h-6 items-center rounded-[4px] border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-2 text-[11px] font-medium text-[var(--warning)]">
+                        Draft
+                      </span>
+                    )}
+                    {!isPublished && !isDraft && (
+                      <span className="inline-flex h-6 items-center rounded-[4px] border border-[var(--line)] bg-[var(--bg)] px-2 text-[11px] font-medium text-[var(--subtle)]">
+                        No Version
+                      </span>
+                    )}
                   </div>
 
                   {/* Steps Column */}
-                  <div className="flex items-center gap-1.5 text-xs text-[#b8c0ce]">
-                    <Layers size={13} className="text-[#8d97a8]" aria-hidden="true" />
+                  <div className="flex items-center gap-1.5 text-xs tabular-nums text-[var(--muted)]">
                     <span className="font-medium">
                       {feature.step_count} step{feature.step_count !== 1 ? 's' : ''}
                     </span>
                   </div>
 
                   {/* Action / Chevron Column */}
-                  <div className="flex justify-end text-[#8d97a8]">
+                  <div className="flex justify-end text-[var(--subtle)]">
                     <ChevronRight size={16} aria-hidden="true" />
                   </div>
                 </div>

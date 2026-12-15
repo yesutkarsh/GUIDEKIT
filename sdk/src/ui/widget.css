@@ -35,6 +35,34 @@
   padding-inline: max(var(--gk-side-offset), 12px);
 }
 
+.chat-panel-shell {
+  will-change: transform;
+}
+
+.chat-panel-shell.is-resetting {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.chat-panel-shell.is-dragging .chat-panel {
+  box-shadow: 0 34px 100px rgba(0, 0, 0, 0.78), 0 0 0 1px color-mix(in srgb, var(--gk-accent) 42%, transparent);
+  user-select: none;
+}
+
+.gk-drag-header {
+  cursor: grab;
+  touch-action: none;
+}
+
+.chat-panel-shell.is-dragging .gk-drag-header,
+.chat-panel-shell.is-dragging .drag-handle-btn {
+  cursor: grabbing;
+}
+
+.drag-handle-btn {
+  cursor: grab;
+  touch-action: none;
+}
+
 .chat-panel {
   width: min(var(--gk-panel-width), var(--gk-panel-max-width));
   transform-origin: center bottom;

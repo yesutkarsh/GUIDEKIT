@@ -14,16 +14,17 @@ the raw value is returned to the client exactly once.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import secrets
 import string
 import uuid
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import jwt
-from app.core.config import settings
 
+from app.core.config import settings
 
 # ---------------------------------------------------------------------------
 # Hashing helpers
@@ -36,6 +37,11 @@ def sha256_hex(value: str) -> str:
     persisted, matching the ``*_hash`` columns in the schema.
     """
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def hmac_sha256_hex(value: str, secret: str) -> str:
+    """Return a keyed digest for privacy-sensitive rate-limit identifiers."""
+    return hmac.new(secret.encode("utf-8"), value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -52,7 +58,7 @@ def create_access_token(
     expires_minutes: int | None = None,
 ) -> str:
     """Create a signed JWT access token for ``developer_id``."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     lifetime = expires_minutes if expires_minutes is not None else settings.access_token_expire_minutes
     payload: dict[str, Any] = {
         "sub": str(developer_id),
@@ -131,7 +137,9 @@ def generate_device_code() -> str:
     return secrets.token_urlsafe(32)
 
 
-def generate_api_key(key_type: Literal["publishable", "secret"]) -> tuple[str, str]:
+def generate_api_key(
+    key_type: Literal["publishable", "secret"], project_id: uuid.UUID | str | None = None
+) -> tuple[str, str]:
     """Generate an API key.
 
     Returns
@@ -147,7 +155,45 @@ def generate_api_key(key_type: Literal["publishable", "secret"]) -> tuple[str, s
     """
     prefix = "pk" if key_type == "publishable" else "sk"
     entropy_bits = secrets.token_urlsafe(32 if key_type == "publishable" else 48)
-    full_key = f"gk_{prefix}_live_{entropy_bits}"
+    if project_id is None:
+        # Backward-compatible helper behavior for isolated unit tests.
+        # Production key creation always supplies project_id.
+        full_key = f"gk_{prefix}_live_{entropy_bits}"
+    elif key_type == "publishable":
+        scope = uuid.UUID(str(project_id)).hex
+        full_key = f"gk_{prefix}_v2_{scope}_{entropy_bits}"
+    else:
+        full_key = f"gk_{prefix}_v2_{entropy_bits}"
     # First 12 characters make a stable, display-safe prefix (e.g. "gk_pk_live_aB3").
     key_prefix = full_key[:12]
     return full_key, key_prefix
+
+
+def parse_publishable_key_scope(key: str) -> uuid.UUID:
+    """Extract the untrusted project scope from a v2 publishable key."""
+    parts = key.split("_", 4)
+    if len(parts) != 5 or parts[:3] != ["gk", "pk", "v2"]:
+        raise ValueError("Unsupported publishable key format")
+    try:
+        return uuid.UUID(hex=parts[3])
+    except ValueError as exc:
+        raise ValueError("Invalid publishable key scope") from exc
+
+
+def create_sdk_token(payload: dict[str, Any], *, token_type: str, expires_minutes: int) -> str:
+    now = datetime.now(UTC)
+    claims = {
+        **payload,
+        "type": token_type,
+        "iat": now,
+        "exp": now + timedelta(minutes=expires_minutes),
+        "jti": uuid.uuid4().hex,
+    }
+    return jwt.encode(claims, settings.secret_key, algorithm=_JWT_ALGORITHM)
+
+
+def decode_sdk_token(token: str, *, token_type: str) -> dict[str, Any]:
+    payload = jwt.decode(token, settings.secret_key, algorithms=[_JWT_ALGORITHM])
+    if payload.get("type") != token_type:
+        raise jwt.InvalidTokenError("Invalid SDK token type")
+    return payload

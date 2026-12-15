@@ -16,8 +16,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Annotated
 
-import jwt
 import httpx
+import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -25,10 +25,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import decode_access_token, decode_clerk_token, sha256_hex
+from app.core.runtime_security import resolve_publishable_key
+from app.core.security import decode_access_token, decode_clerk_token
 from app.db.session import get_db, get_service_db, set_local_developer
 from app.models.identity import Developer
-from app.models.project import Project, ProjectKey, ProjectOrigin
+from app.models.project import Project, ProjectKey
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -215,41 +216,9 @@ async def verified_sdk_project(
     public by design, so the security boundary is the project's allowed-origin
     list plus rate limits and quotas.
     """
-    try:
-        body = await request.json()
-    except Exception as exc:  # noqa: BLE001 - malformed/empty body is a client error
-        raise HTTPException(status_code=400, detail="Invalid JSON body") from exc
-
-    publishable_key = body.get("publishable_key")
-    if not publishable_key or not isinstance(publishable_key, str):
-        raise HTTPException(status_code=401, detail="Missing publishable_key")
-
-    key = (
-        await db.execute(select(ProjectKey).where(ProjectKey.key_hash == sha256_hex(publishable_key)))
-    ).scalar_one_or_none()
-    if key is None or key.key_type != "publishable" or key.revoked_at is not None:
-        raise HTTPException(status_code=401, detail="Invalid or revoked publishable key")
-
-    origin = (request.headers.get("origin") or "").rstrip("/")
-    if not origin:
-        raise HTTPException(status_code=403, detail="Missing Origin header")
-
-    allowed = (
-        await db.execute(
-            select(ProjectOrigin).where(
-                ProjectOrigin.project_id == key.project_id,
-                ProjectOrigin.origin == origin,
-            )
-        )
-    ).scalar_one_or_none()
-    if allowed is None:
-        raise HTTPException(status_code=403, detail="Origin is not allowed for this project")
-
-    project = await db.get(Project, key.project_id)
-    if project is None:
-        raise HTTPException(status_code=401, detail="Project not found")
-
-    return VerifiedSDKProject(project=project, key=key, origin=origin)
+    context = await resolve_publishable_key(request, db)
+    assert context.key is not None
+    return VerifiedSDKProject(project=context.project, key=context.key, origin=context.origin)
 
 
 # Convenience type aliases used in endpoint signatures.

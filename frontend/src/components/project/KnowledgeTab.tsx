@@ -180,10 +180,10 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
       />
 
       {/* Unified Compact Upload Surface (Eliminating duplication & saving space) */}
-      <div className="bg-[#171c25] border border-white/[0.11] rounded-xl p-5 flex flex-col md:flex-row items-center justify-between gap-5 shadow-[0_1px_3px_rgba(23,26,24,0.03)]">
+      <div className="flex flex-col items-center justify-between gap-5 rounded-[6px] border border-[var(--line)] bg-[var(--surface)] p-5 md:flex-row">
         <div
-          className={`flex-1 w-full border-2 border-dashed rounded-lg p-5 flex flex-col sm:flex-row items-center gap-4 cursor-pointer transition-colors ${
-            isDragOver ? 'border-[#52a9ff]/[0.5] bg-[#52a9ff]/[0.12]' : 'border-white/[0.11] hover:border-white/[0.24] bg-[#131820]'
+          className={`flex w-full flex-1 cursor-pointer flex-col items-center gap-4 rounded-[4px] border border-dashed p-5 transition-colors sm:flex-row ${
+            isDragOver ? 'border-[var(--accent)] bg-[var(--accent)]/10' : 'border-[var(--control)] bg-[var(--bg)] hover:border-[var(--accent)]'
           }`}
           onDrop={handleDrop}
           onDragOver={handleDragOver}
@@ -199,36 +199,36 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
           }}
           aria-label="Click or drag and drop to upload document"
         >
-          <div className="w-10 h-10 rounded-lg bg-[#52a9ff]/[0.12] text-[#75bbef] flex items-center justify-center shrink-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] border border-[var(--line)] bg-[var(--surface)] text-[var(--accent)]">
             {isUploading ? (
-              <Spinner size="sm" className="text-[#75bbef]" />
+              <Spinner size="sm" className="text-[var(--accent)]" />
             ) : (
               <UploadCloud size={20} strokeWidth={1.75} />
             )}
           </div>
-          <div className="text-center sm:text-left flex-1">
-            <p className="m-0 text-sm font-semibold text-[#f1f4f9]">
+          <div className="flex-1 text-center sm:text-left">
+            <p className="m-0 text-sm font-medium text-[var(--text)]">
               {isUploading
                 ? uploadProgressText || 'Generating semantic embeddings...'
                 : isDragOver
                 ? 'Drop document to index...'
                 : 'Click to upload or drag & drop files here'}
             </p>
-            <div className="flex items-center justify-center sm:justify-start gap-1.5 mt-1 text-xs text-[#8d97a8]">
+            <div className="mt-1 flex items-center justify-center gap-1.5 text-xs text-[var(--subtle)] sm:justify-start">
               <span>Formats:</span>
-              <span className="font-mono px-1 py-0.2 bg-[#171c25] border border-white/[0.11] rounded text-[11px]">PDF</span>
-              <span className="font-mono px-1 py-0.2 bg-[#171c25] border border-white/[0.11] rounded text-[11px]">MD</span>
-              <span className="font-mono px-1 py-0.2 bg-[#171c25] border border-white/[0.11] rounded text-[11px]">TXT</span>
+              <span className="rounded-[4px] border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px]">PDF</span>
+              <span className="rounded-[4px] border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px]">MD</span>
+              <span className="rounded-[4px] border border-[var(--line)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px]">TXT</span>
             </div>
           </div>
         </div>
 
-        <div className="flex sm:flex-col items-center justify-center gap-2 shrink-0 w-full md:w-auto border-t md:border-t-0 md:border-l border-white/[0.11] pt-3 md:pt-0 md:pl-5">
-          <span className="text-xs text-[#8d97a8] font-medium hidden sm:inline">Or manually add:</span>
+        <div className="flex w-full shrink-0 items-center justify-center gap-2 border-t border-[var(--line)] pt-3 sm:flex-col md:w-auto md:border-l md:border-t-0 md:pl-5 md:pt-0">
+          <span className="hidden text-xs font-medium text-[var(--subtle)] sm:inline">Or manually add:</span>
           <button
             type="button"
             onClick={() => setShowPasteModal(true)}
-            className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#171c25] border border-white/[0.24] text-[#f1f4f9] rounded-lg text-xs font-semibold hover:bg-[#1b222d] active:scale-[0.97] transition-all"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[4px] border border-[var(--control)] bg-[var(--bg)] px-4 text-xs font-medium text-[var(--text)] transition-colors hover:bg-[var(--raised)] md:w-auto"
           >
             <Plus size={14} strokeWidth={2} />
             <span>Paste Text / FAQ</span>
@@ -238,26 +238,26 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
 
       {/* Notifications */}
       {error && (
-        <Alert status="danger" className="border border-red-400/25 bg-red-500/[0.08] text-red-200 rounded-xl p-4">
+        <Alert status="danger" className="rounded-[6px] border border-[var(--danger)]/35 bg-[var(--danger)]/10 p-4 text-[var(--danger)]">
           <Alert.Indicator>
             <AlertCircle size={18} />
           </Alert.Indicator>
           <Alert.Content>
-            <Alert.Title className="font-semibold text-sm">Knowledge Base Error</Alert.Title>
-            <Alert.Description className="text-xs mt-1">{error}</Alert.Description>
+            <Alert.Title className="text-sm font-semibold">Knowledge Base Error</Alert.Title>
+            <Alert.Description className="mt-1 text-xs">{error}</Alert.Description>
           </Alert.Content>
         </Alert>
       )}
 
       {success && (
-        <div className="flex items-center justify-between p-3.5 bg-[#52a9ff]/[0.12] border border-[#52a9ff]/[0.5] rounded-xl text-[#75bbef]">
+        <div className="flex items-center justify-between rounded-[6px] border border-[var(--accent)]/40 bg-[var(--surface)] p-3.5 text-[var(--text)]">
           <div className="flex items-center gap-2 text-xs">
-            <CheckCircle2 size={16} className="text-[#75bbef] shrink-0" aria-hidden="true" />
-            <span className="font-medium text-[#f1f4f9]">{success}</span>
+            <CheckCircle2 size={16} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+            <span className="font-medium text-[var(--text)]">{success}</span>
           </div>
           <button
             onClick={() => setSuccess(null)}
-            className="text-[#8d97a8] hover:text-[#f1f4f9] p-1 rounded"
+            className="rounded-[4px] p-1 text-[var(--subtle)] hover:text-[var(--text)]"
             aria-label="Dismiss message"
           >
             <X size={15} />
@@ -269,29 +269,29 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
       <div className={styles.sourcesTableCard}>
         <div className={styles.sourcesTableHeader}>
           <div className={styles.sourcesTableTitle}>
-            <BookOpen size={16} className="text-[#75bbef]" aria-hidden="true" />
+            <BookOpen size={16} className="text-[var(--accent)]" aria-hidden="true" />
             <span>Indexed Knowledge Documents ({sources.length})</span>
           </div>
           {sources.length > 0 && (
-            <span className="text-xs text-[#8d97a8]">
+            <span className="text-xs text-[var(--subtle)]">
               Grounding GuideBot in live vector index
             </span>
           )}
         </div>
 
         {isLoading ? (
-          <div className="p-8 space-y-3">
-            <Skeleton className="h-10 w-full rounded-md" />
-            <Skeleton className="h-12 w-full rounded-md" />
-            <Skeleton className="h-12 w-full rounded-md" />
+          <div className="space-y-3 p-8">
+            <Skeleton className="h-10 w-full rounded-[4px]" />
+            <Skeleton className="h-12 w-full rounded-[4px]" />
+            <Skeleton className="h-12 w-full rounded-[4px]" />
           </div>
         ) : sources.length === 0 ? (
-          <div className="py-16 px-6 text-center text-[#b8c0ce]">
-            <BookOpen size={36} className="mx-auto mb-3 opacity-30 text-[#75bbef]" aria-hidden="true" />
-            <p className="text-sm font-semibold text-[#f1f4f9] m-0 mb-1">
+          <div className="px-6 py-16 text-center text-[var(--muted)]">
+            <BookOpen size={32} className="mx-auto mb-3 text-[var(--subtle)]" aria-hidden="true" />
+            <p className="m-0 mb-1 text-sm font-semibold text-[var(--text)]">
               No knowledge documents indexed yet
             </p>
-            <p className="text-xs text-[#8d97a8] max-w-md mx-auto m-0">
+            <p className="m-0 mx-auto max-w-md text-xs text-[var(--muted)]">
               Upload customer manuals, policies, or product FAQs above so GuideBot answers questions with factual precision.
             </p>
           </div>
@@ -340,7 +340,7 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
                         </span>
                       </td>
 
-                      <td className="text-xs text-[#b8c0ce]">
+                      <td className="text-xs tabular-nums text-[var(--muted)]">
                         {new Date(src.created_at).toLocaleDateString(undefined, {
                           year: 'numeric',
                           month: 'short',
@@ -397,25 +397,7 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
                       placeholder="e.g. Cancellation & Refund Policy"
                       value={pasteTitle}
                       onChange={(e) => setPasteTitle(e.target.value)}
-                      style={{
-                        width: '100%',
-                        minHeight: '40px',
-                        padding: '9px 12px',
-                        border: '1px solid rgba(255, 255, 255, 0.11)',
-                        borderRadius: '8px',
-                        backgroundColor: '#131820',
-                        color: '#f1f4f9',
-                        fontSize: '13.5px',
-                        outline: 'none',
-                      }}
-                      onFocus={(e) => {
-                        e.target.style.borderColor = '#52a9ff'
-                        e.target.style.boxShadow = '0 0 0 3px rgba(82, 169, 255, 0.2)'
-                      }}
-                      onBlur={(e) => {
-                        e.target.style.borderColor = 'rgba(255, 255, 255, 0.11)'
-                        e.target.style.boxShadow = 'none'
-                      }}
+                      className={styles.fieldInput}
                     />
                     <span className={styles.fieldHint}>
                       A descriptive title helps vector embeddings match user questions.
@@ -433,27 +415,7 @@ export function KnowledgeTab({ projectId }: KnowledgeTabProps) {
                       value={pasteContent}
                       onChange={(e) => setPasteContent(e.target.value)}
                       rows={6}
-                      style={{
-                        width: '100%',
-                        minHeight: '140px',
-                        padding: '10px 12px',
-                        border: '1px solid rgba(255, 255, 255, 0.11)',
-                        borderRadius: '8px',
-                        backgroundColor: '#131820',
-                        color: '#f1f4f9',
-                        fontSize: '13px',
-                        lineHeight: '1.55',
-                        outline: 'none',
-                        resize: 'vertical',
-                      }}
-                      onFocus={(e) => {
-                        e.target.style.borderColor = '#52a9ff'
-                        e.target.style.boxShadow = '0 0 0 3px rgba(82, 169, 255, 0.2)'
-                      }}
-                      onBlur={(e) => {
-                        e.target.style.borderColor = 'rgba(255, 255, 255, 0.11)'
-                        e.target.style.boxShadow = 'none'
-                      }}
+                      className={styles.fieldTextarea}
                     />
                     <span className={styles.fieldHint}>
                       {pasteContent.length} characters entered. Document will be indexed into semantic chunks.

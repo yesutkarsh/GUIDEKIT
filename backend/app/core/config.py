@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     device_code_expire_seconds: int = 900
     dashboard_url: str = "http://localhost:3000"
     openai_api_key: str | None = None
+    rate_limit_pepper: str | None = None
+    turnstile_secret_key: str | None = None
+    turnstile_site_key: str | None = None
+    trusted_edge_only: bool = False
+    emergency_project_daily_limit: int = 50_000
 
     # -- Clerk Integration ---------------------------------------------
     clerk_secret_key: str | None = None
@@ -59,9 +64,17 @@ class Settings(BaseSettings):
 
     # -- Database ------------------------------------------------------
     database_url: str = "postgresql+psycopg://user:pass@localhost:5432/guidekit"
+    runtime_database_url: str | None = None
     db_pool_size: int = 5
     db_max_overflow: int = 10
     db_pool_pre_ping: bool = True
+
+    # -- Private object storage (Cloudflare R2 / S3-compatible) --------
+    r2_endpoint_url: str | None = None
+    r2_access_key_id: str | None = None
+    r2_secret_access_key: str | None = None
+    r2_bucket: str = "guidekit-artifacts"
+    local_storage_dir: str = "storage"
 
     # -- CORS ----------------------------------------------------------
     # ``NoDecode`` keeps pydantic-settings from JSON-parsing the comma-separated
@@ -101,12 +114,39 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _validate_security(self) -> "Settings":
-        if self.environment in {"staging", "production"} and self.secret_key == _DEV_SECRET_KEY:
-            raise ValueError(
-                "SECRET_KEY must be set to a strong random value in staging/production."
-            )
+    def _validate_security(self) -> Settings:
+        if self.environment in {"staging", "production"}:
+            if self.secret_key == _DEV_SECRET_KEY or len(self.secret_key) < 32:
+                raise ValueError(
+                    "SECRET_KEY must be set to at least 32 random characters in staging/production."
+                )
+            required = {
+                "RATE_LIMIT_PEPPER": self.rate_limit_pepper,
+                "TURNSTILE_SECRET_KEY": self.turnstile_secret_key,
+                "TURNSTILE_SITE_KEY": self.turnstile_site_key,
+                "RUNTIME_DATABASE_URL": self.runtime_database_url,
+                "R2_ENDPOINT_URL": self.r2_endpoint_url,
+                "R2_ACCESS_KEY_ID": self.r2_access_key_id,
+                "R2_SECRET_ACCESS_KEY": self.r2_secret_access_key,
+            }
+            missing = [name for name, value in required.items() if not value]
+            if missing:
+                raise ValueError(
+                    f"Missing required hardened deployment settings: {', '.join(missing)}"
+                )
+            if not self.trusted_edge_only:
+                raise ValueError(
+                    "TRUSTED_EDGE_ONLY must be true outside development; restrict Azure ingress to Cloudflare source ranges."
+                )
         return self
+
+    @property
+    def effective_rate_limit_pepper(self) -> str:
+        return self.rate_limit_pepper or self.secret_key
+
+    @property
+    def effective_runtime_database_url(self) -> str:
+        return self.runtime_database_url or self.database_url
 
     @property
     def is_production(self) -> bool:

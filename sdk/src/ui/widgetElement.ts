@@ -4,6 +4,9 @@
  */
 
 import type {
+  GuideKitMascot,
+  GuideKitMascotSize,
+  GuideKitSuggestionChip,
   GuideKitWidgetOptions,
   GuideKitWidgetPosition,
   GuideKitWidgetTheme,
@@ -13,6 +16,7 @@ import type {
   TourPlan,
 } from "../types";
 import WIDGET_SHADOW_STYLES from "./widget.css?inline";
+import { MASCOT_ASSETS } from "./mascotAssets";
 
 export interface WidgetCallbacks {
   onSendMessage: (message: string) => Promise<SDKChatResponse | void>;
@@ -23,9 +27,12 @@ export interface WidgetCallbacks {
 }
 
 type ResolvedWidgetTheme = Required<GuideKitWidgetTheme>;
-type ResolvedWidgetOptions = Required<Omit<GuideKitWidgetOptions, "theme" | "greeting" | "placeholder">> & {
+type ResolvedWidgetOptions = Required<
+  Omit<GuideKitWidgetOptions, "theme" | "greeting" | "placeholder" | "suggestions">
+> & {
   greeting?: string;
   placeholder?: string;
+  suggestions?: GuideKitSuggestionChip[];
   theme: ResolvedWidgetTheme;
 };
 
@@ -44,6 +51,9 @@ const DEFAULT_THEME: ResolvedWidgetTheme = {
 
 const DEFAULT_OPTIONS: ResolvedWidgetOptions = {
   position: "bottom-center",
+  mascot: "panda",
+  mascotSize: "md",
+  draggable: false,
   bottomOffset: 24,
   sideOffset: 16,
   panelWidth: 420,
@@ -51,13 +61,36 @@ const DEFAULT_OPTIONS: ResolvedWidgetOptions = {
   borderRadius: 24,
   launcherLabel: "Ask Guide",
   assistantName: "",
+  showSuggestions: true,
   maxSuggestions: 3,
+  suggestions: undefined,
   showLocaleControl: true,
   showVoiceControl: false,
   soundEnabled: true,
   greeting: undefined,
   placeholder: undefined,
   theme: DEFAULT_THEME,
+};
+
+const MASCOT_SIZE_SCALE: Record<
+  GuideKitMascotSize,
+  { scale: number; boxClasses: string; marginClass: string }
+> = {
+  sm: {
+    scale: 52 / 68,
+    boxClasses: "h-10 min-w-[96px] rounded-[12px] px-3 pt-0.5 text-[11.5px]",
+    marginClass: "-mb-[2px]",
+  },
+  md: {
+    scale: 1,
+    boxClasses: "h-11 min-w-[112px] rounded-[14px] px-3.5 pt-0.5 text-[12.5px]",
+    marginClass: "-mb-[3px]",
+  },
+  lg: {
+    scale: 88 / 68,
+    boxClasses: "h-12 min-w-[128px] rounded-[16px] px-4 pt-1 text-[13px]",
+    marginClass: "-mb-[4px]",
+  },
 };
 
 const icon = {
@@ -92,6 +125,15 @@ const icon = {
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" class="h-4 w-4" stroke="currentColor" stroke-width="1.8">
       <path d="M5 12h14m-5-5 5 5-5 5"></path>
     </svg>`,
+  drag: `
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" class="h-[17px] w-[17px]" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v18"></path>
+      <path d="M3 12h18"></path>
+      <path d="m9.5 5.5 2.5-2.5 2.5 2.5"></path>
+      <path d="m9.5 18.5 2.5 2.5 2.5-2.5"></path>
+      <path d="m5.5 9.5-2.5 2.5 2.5 2.5"></path>
+      <path d="m18.5 9.5 2.5 2.5-2.5 2.5"></path>
+    </svg>`,
 };
 
 const focusClasses =
@@ -118,6 +160,12 @@ const clamp = (value: number | undefined, min: number, max: number, fallback: nu
 const isPosition = (value: unknown): value is GuideKitWidgetPosition =>
   value === "bottom-center" || value === "bottom-left" || value === "bottom-right";
 
+const isMascot = (value: unknown): value is GuideKitMascot =>
+  value === "panda" || value === "cat" || value === "fox" || value === "robot" || value === "none";
+
+const isMascotSize = (value: unknown): value is GuideKitMascotSize =>
+  value === "sm" || value === "md" || value === "lg";
+
 export class GuideKitWidgetElement extends HTMLElement {
   private shadow: ShadowRoot;
   private isOpen = false;
@@ -131,6 +179,12 @@ export class GuideKitWidgetElement extends HTMLElement {
   private transitionNonce = 0;
   private closeTimer: number | null = null;
   private audioContext: AudioContext | null = null;
+  private dragOffset = { x: 0, y: 0 };
+  private cleanupDragListeners: (() => void) | null = null;
+  private handleWindowResize = () => {
+    if (!this.isOpen) return;
+    this.clampAndApplyDragOffset(this.dragOffset.x, this.dragOffset.y);
+  };
 
   constructor() {
     super();
@@ -140,9 +194,13 @@ export class GuideKitWidgetElement extends HTMLElement {
   connectedCallback() {
     this.applyTheme();
     this.render();
+    window.addEventListener("resize", this.handleWindowResize);
   }
 
   disconnectedCallback() {
+    window.removeEventListener("resize", this.handleWindowResize);
+    this.cleanupDragListeners?.();
+    this.cleanupDragListeners = null;
     if (this.closeTimer !== null) window.clearTimeout(this.closeTimer);
     this.closeTimer = null;
     void this.audioContext?.close().catch(() => undefined);
@@ -163,10 +221,32 @@ export class GuideKitWidgetElement extends HTMLElement {
 
   public setOptions(options: GuideKitWidgetOptions) {
     const position = isPosition(options.position) ? options.position : this.options.position;
+    const mascot = isMascot(options.mascot) ? options.mascot : this.options.mascot;
+    const mascotSize = isMascotSize(options.mascotSize) ? options.mascotSize : this.options.mascotSize;
+    const draggable = typeof options.draggable === "boolean" ? options.draggable : this.options.draggable;
+    const showSuggestions =
+      typeof options.showSuggestions === "boolean"
+        ? options.showSuggestions
+        : this.options.showSuggestions;
+    const suggestions = Array.isArray(options.suggestions)
+      ? options.suggestions.filter(
+          (item): item is GuideKitSuggestionChip =>
+            Boolean(item && typeof item.label === "string" && typeof item.query === "string" && item.label.trim() && item.query.trim())
+        )
+      : this.options.suggestions;
+
+    if (!draggable) {
+      this.dragOffset = { x: 0, y: 0 };
+    }
     this.options = {
       ...this.options,
       ...options,
       position,
+      mascot,
+      mascotSize,
+      draggable,
+      showSuggestions,
+      suggestions,
       bottomOffset: clamp(options.bottomOffset, 12, 96, this.options.bottomOffset),
       sideOffset: clamp(options.sideOffset, 12, 96, this.options.sideOffset),
       panelWidth: clamp(options.panelWidth, 320, 560, this.options.panelWidth),
@@ -263,8 +343,8 @@ export class GuideKitWidgetElement extends HTMLElement {
     const errorClasses = options?.isError ? " bg-red-950/45 text-red-100" : "";
     let html = `
       <div class="flex items-end gap-2">
-        <span class="assistant-avatar grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--gk-surface-hover)] text-[var(--gk-accent)]" aria-hidden="true">${icon.chat}</span>
-        <div${bubbleRole} class="${assistantBubbleClasses}${errorClasses}">${formatMessage(text)}</div>
+        ${this.renderAssistantAvatar("message")}
+        <div${bubbleRole} class="${assistantBubbleClasses} border border-white/[0.06]${errorClasses}">${formatMessage(text)}</div>
       </div>`;
     const btnId = Date.now() + Math.random().toString(36).substring(2, 7);
 
@@ -432,8 +512,29 @@ export class GuideKitWidgetElement extends HTMLElement {
     return "justify-center";
   }
 
+  private renderAssistantAvatar(variant: "header" | "message" | "dock"): string {
+    const mascotAsset = this.options.mascot !== "none" ? MASCOT_ASSETS[this.options.mascot] : null;
+    if (variant === "header") {
+      if (mascotAsset) {
+        return `<div class="header-mascot-avatar h-9 w-9 shrink-0 overflow-hidden rounded-full border border-[var(--gk-accent)]/40 bg-[#0d1320] shadow-[0_0_0_3px_rgba(82,169,255,0.1)]"><img src="${mascotAsset.body}" alt="" width="36" height="38" draggable="false" aria-hidden="true" class="h-full w-full scale-[1.28] translate-y-[2px] object-cover object-top" /></div>`;
+      }
+      return `<div class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--gk-accent)] text-[var(--gk-accent-text)] shadow-[0_0_0_4px_rgba(82,169,255,0.09)]">${icon.chat}</div>`;
+    }
+    if (variant === "dock") {
+      if (mascotAsset) {
+        return `<span class="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-[var(--gk-accent)]/40 bg-[#0d1320]"><img src="${mascotAsset.body}" alt="" width="32" height="34" draggable="false" aria-hidden="true" class="h-full w-full scale-[1.28] translate-y-[2px] object-cover object-top" /></span>`;
+      }
+      return `<span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--gk-accent)] text-[var(--gk-accent-text)]">${icon.chat}</span>`;
+    }
+    if (mascotAsset) {
+      return `<span class="assistant-avatar h-7 w-7 shrink-0 overflow-hidden rounded-full border border-white/[0.12] bg-[#0d1320]" aria-hidden="true"><img src="${mascotAsset.body}" alt="" width="28" height="30" draggable="false" class="h-full w-full scale-[1.28] translate-y-[2px] object-cover object-top" /></span>`;
+    }
+    return `<span class="assistant-avatar grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--gk-surface-hover)] text-[var(--gk-accent)]" aria-hidden="true">${icon.chat}</span>`;
+  }
+
   private getProjectName(): string {
-    if (this.options.assistantName) return this.options.assistantName;
+    const customName = this.options.assistantName?.trim();
+    if (customName) return customName;
     if (!this.manifest?.project_slug) return "GuideKit";
     return this.manifest.project_slug
       .split("-")
@@ -443,14 +544,15 @@ export class GuideKitWidgetElement extends HTMLElement {
   }
 
   private getGreeting(): string {
-    if (this.options.greeting) return this.options.greeting;
+    if (this.options.greeting?.trim()) return this.options.greeting.trim();
     if (this.locale === "hi") return "नमस्ते। किसी सुविधा के बारे में पूछें या नीचे दिए गए गाइड में से चुनें।";
     return "Ask how to use this page, or choose a suggested guide below.";
   }
 
   private getPlaceholder(): string {
-    if (this.options.placeholder) return this.options.placeholder;
-    return this.locale === "hi" ? "गाइडकिट को संदेश भेजें…" : "Message GuideKit…";
+    if (this.options.placeholder?.trim()) return this.options.placeholder.trim();
+    const name = this.getProjectName();
+    return this.locale === "hi" ? `${name} को संदेश भेजें…` : `Message ${name}…`;
   }
 
   private stopTour() {
@@ -469,13 +571,25 @@ export class GuideKitWidgetElement extends HTMLElement {
     const projectName = this.getProjectName();
     const supportedLocales = this.manifest?.supported_locales || [this.locale];
     const showLocaleControl = this.options.showLocaleControl && supportedLocales.length > 1;
-    const chips = (this.manifest?.features || [])
-      .slice(0, this.options.maxSuggestions)
-      .map((feature) => {
-        const title = feature.content?.[this.locale]?.title || feature.content?.en?.title || feature.slug;
-        const query = feature.example_queries?.[0] || `How do I ${title}?`;
-        return { label: title, query };
-      });
+    const rawChips: GuideKitSuggestionChip[] = !this.options.showSuggestions
+      ? []
+      : this.options.suggestions && this.options.suggestions.length > 0
+        ? this.options.suggestions.slice(0, this.options.maxSuggestions)
+        : (this.manifest?.features || [])
+            .slice(0, this.options.maxSuggestions)
+            .map((feature) => {
+              const title = feature.content?.[this.locale]?.title || feature.content?.en?.title || feature.slug;
+              const query = feature.example_queries?.[0] || `How do I ${title}?`;
+              return { label: title, query };
+            });
+    const chips = rawChips;
+
+    const mascotAsset = this.options.mascot !== "none" ? MASCOT_ASSETS[this.options.mascot] : null;
+    const sizeSpec = MASCOT_SIZE_SCALE[this.options.mascotSize];
+    const mascotW = mascotAsset ? Math.round(mascotAsset.width * sizeSpec.scale) : 0;
+    const mascotBodyH = mascotAsset ? Math.round(mascotAsset.bodyHeight * sizeSpec.scale) : 0;
+    const mascotPawsH = mascotAsset ? Math.max(5, Math.round(mascotAsset.pawsHeight * sizeSpec.scale)) : 0;
+    const isDraggable = this.options.draggable;
 
     this.shadow.innerHTML = `
       <style>${WIDGET_SHADOW_STYLES}</style>
@@ -492,7 +606,7 @@ export class GuideKitWidgetElement extends HTMLElement {
                     aria-haspopup="dialog"
                     aria-label="Continue ${escapeHtml(this.activeTourTitle)}"
                   >
-                    <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--gk-accent)] text-[var(--gk-accent-text)]">${icon.chat}</span>
+                    ${this.renderAssistantAvatar("dock")}
                     <span class="min-w-0">
                       <span class="block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--gk-muted)]">Tour in progress</span>
                       <span class="launcher-text block truncate text-[13px] font-medium text-[var(--gk-text)]">${escapeHtml(this.activeTourTitle)}</span>
@@ -501,30 +615,73 @@ export class GuideKitWidgetElement extends HTMLElement {
                   <button class="${focusClasses} grid h-11 w-11 shrink-0 place-items-center rounded-[14px] text-[var(--gk-muted)] transition-colors hover:bg-red-400/10 hover:text-red-300" id="gk-stop-tour-compact" type="button" aria-label="Stop tour" title="Stop tour">${icon.stop}</button>
                 </div>
               `
-              : `
-                <button
-                  class="launcher-pill gk-launcher-opening ${focusClasses} pointer-events-auto grid h-14 w-14 place-items-center rounded-[18px] bg-[var(--gk-canvas)] text-[var(--gk-accent)] shadow-[0_18px_55px_rgba(0,0,0,0.52)] backdrop-blur-2xl transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[var(--gk-surface)] active:translate-y-0"
-                  id="gk-launcher"
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-label="${escapeHtml(this.options.launcherLabel)}"
-                  title="${escapeHtml(this.options.launcherLabel)}"
-                >
-                  ${icon.chat}
-                </button>
-              `
+              : mascotAsset
+                ? `
+                  <div class="launcher-mascot-wrap gk-launcher-opening pointer-events-auto relative inline-flex flex-col items-center transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0">
+                    <img
+                      src="${mascotAsset.body}"
+                      alt=""
+                      width="${mascotW}"
+                      height="${mascotBodyH}"
+                      draggable="false"
+                      aria-hidden="true"
+                      class="mascot-body pointer-events-none relative z-0 ${sizeSpec.marginClass} block select-none drop-shadow-[0_8px_14px_rgba(0,0,0,0.45)]"
+                      style="width:${mascotW}px;height:${mascotBodyH}px;"
+                    />
+                    <div class="relative z-10 inline-flex">
+                      <button
+                        class="launcher-pill ${focusClasses} ${sizeSpec.boxClasses} relative z-10 inline-flex items-center justify-center gap-1.5 border border-white/[0.14] bg-[var(--gk-canvas)] font-medium text-[var(--gk-text)] shadow-[0_14px_38px_rgba(0,0,0,0.56)] backdrop-blur-2xl transition-colors duration-150 hover:bg-[var(--gk-surface)]"
+                        id="gk-launcher"
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-label="${escapeHtml(this.options.launcherLabel)}"
+                        title="${escapeHtml(this.options.launcherLabel)}"
+                      >
+                        <span class="grid shrink-0 place-items-center text-[var(--gk-accent)]">${icon.chat}</span>
+                        <span class="whitespace-nowrap">${escapeHtml(this.options.launcherLabel)}</span>
+                      </button>
+                      <img
+                        src="${mascotAsset.paws}"
+                        alt=""
+                        width="${mascotW}"
+                        height="${mascotPawsH}"
+                        draggable="false"
+                        aria-hidden="true"
+                        class="mascot-paws pointer-events-none absolute left-1/2 top-0 z-20 block -translate-x-1/2 select-none drop-shadow-[0_2px_3px_rgba(0,0,0,0.65)]"
+                        style="width:${mascotW}px;height:${mascotPawsH}px;"
+                      />
+                    </div>
+                  </div>
+                `
+                : `
+                  <button
+                    class="launcher-pill gk-launcher-opening ${focusClasses} pointer-events-auto grid h-12 w-12 place-items-center rounded-[16px] border border-white/[0.12] bg-[var(--gk-canvas)] text-[var(--gk-accent)] shadow-[0_16px_44px_rgba(0,0,0,0.52)] backdrop-blur-2xl transition-[transform,background-color] duration-150 hover:-translate-y-0.5 hover:bg-[var(--gk-surface)] active:translate-y-0"
+                    id="gk-launcher"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label="${escapeHtml(this.options.launcherLabel)}"
+                    title="${escapeHtml(this.options.launcherLabel)}"
+                  >
+                    ${icon.chat}
+                  </button>
+                `
             : `
+          <div class="chat-panel-shell pointer-events-none" style="transform: translate3d(${isDraggable ? this.dragOffset.x : 0}px, ${isDraggable ? this.dragOffset.y : 0}px, 0);">
           <section
-            class="chat-panel gk-panel-opening pointer-events-auto flex h-[min(var(--gk-panel-height),calc(100dvh-32px))] flex-col overflow-hidden rounded-[var(--gk-radius)] bg-[var(--gk-canvas)] text-[var(--gk-text)] shadow-[0_28px_90px_rgba(0,0,0,0.68)] backdrop-blur-2xl"
+            class="chat-panel gk-panel-opening pointer-events-auto flex h-[min(var(--gk-panel-height),calc(100dvh-32px))] flex-col overflow-hidden rounded-[var(--gk-radius)] border border-white/[0.1] bg-[var(--gk-canvas)] text-[var(--gk-text)] shadow-[0_28px_90px_rgba(0,0,0,0.68)] backdrop-blur-2xl"
             role="dialog"
             aria-modal="false"
             aria-label="${escapeHtml(projectName)} assistant"
           >
-            <header class="flex min-h-[72px] shrink-0 items-center justify-between gap-3 px-4 pt-3.5 pb-2.5">
+            <header class="${isDraggable ? "gk-drag-header group/drag pt-2" : "pt-3.5"} flex shrink-0 flex-col border-b border-white/[0.07] px-4 pb-3" id="gk-drag-header">
+              ${
+                isDraggable
+                  ? `<div class="mb-1.5 flex justify-center" aria-hidden="true"><span class="h-1 w-9 rounded-full bg-white/[0.14] transition-colors group-hover/drag:bg-white/[0.32]"></span></div>`
+                  : ""
+              }
+              <div class="flex min-h-[46px] items-center justify-between gap-3">
               <div class="flex min-w-0 items-center gap-3">
-                <div class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--gk-accent)] text-[var(--gk-accent-text)] shadow-[0_0_0_4px_rgba(82,169,255,0.09)]">
-                  ${icon.chat}
-                </div>
+                ${this.renderAssistantAvatar("header")}
                 <div class="min-w-0">
                   <h2 class="truncate text-sm font-medium leading-5 text-[var(--gk-text)]">${escapeHtml(projectName)}</h2>
                   <p class="flex items-center gap-1.5 text-[11px] leading-4 text-[var(--gk-muted)]"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>${this.activeTourTitle ? "Guiding you now" : "Assistant"}</p>
@@ -541,7 +698,13 @@ export class GuideKitWidgetElement extends HTMLElement {
                     ? `<button class="icon-btn ${focusClasses} h-11 min-w-11 rounded-[14px] bg-transparent px-2 text-[11px] font-medium uppercase text-[var(--gk-muted)] transition-colors hover:bg-[var(--gk-surface-hover)] hover:text-[var(--gk-text)]" id="gk-toggle-locale" type="button" aria-label="Change language. Current: ${escapeHtml(this.locale)}" title="Change language">${escapeHtml(this.locale.slice(0, 3).toUpperCase())}</button>`
                     : ""
                 }
+                ${
+                  isDraggable
+                    ? `<button class="drag-handle-btn ${focusClasses} grid h-11 w-11 place-items-center rounded-[14px] bg-transparent text-[var(--gk-muted)] transition-colors hover:bg-[var(--gk-surface-hover)] hover:text-[var(--gk-text)]" id="gk-drag-handle" type="button" aria-label="Move chat window" title="Drag to move (arrow keys to nudge, double-click to reset)">${icon.drag}</button>`
+                    : ""
+                }
                 <button class="icon-btn ${focusClasses} grid h-11 w-11 place-items-center rounded-[14px] bg-transparent text-[var(--gk-muted)] transition-colors hover:bg-[var(--gk-surface-hover)] hover:text-[var(--gk-text)]" id="gk-minimize-chat" type="button" aria-label="Minimize assistant" title="Minimize assistant">${icon.minimize}</button>
+              </div>
               </div>
             </header>
 
@@ -559,21 +722,21 @@ export class GuideKitWidgetElement extends HTMLElement {
 
             ${
               chips.length > 0
-                ? `<div class="gk-scrollbar flex shrink-0 gap-2 overflow-x-auto px-4 py-2" aria-label="Suggested prompts">
+                ? `<div class="flex shrink-0 flex-wrap gap-1.5 border-b border-white/[0.06] px-4 py-2.5" aria-label="Suggested prompts">
                     ${chips
                       .map(
-                        (chip) => `<button class="chip ${focusClasses} min-h-11 shrink-0 rounded-full bg-[var(--gk-surface)] px-3.5 text-xs font-medium text-[var(--gk-muted)] transition-[background-color,color,transform] hover:bg-[var(--gk-surface-hover)] hover:text-[var(--gk-text)] active:translate-y-px" type="button" data-query="${escapeHtml(chip.query)}">${escapeHtml(chip.label)}</button>`
+                        (chip) => `<button class="chip ${focusClasses} min-h-[34px] rounded-full border border-white/[0.08] bg-[var(--gk-surface)] px-3 py-1.5 text-[11.5px] font-medium leading-4 text-[var(--gk-muted)] transition-[background-color,border-color,color,transform] hover:border-[var(--gk-accent)]/40 hover:bg-[var(--gk-surface-hover)] hover:text-[var(--gk-text)] active:translate-y-px" type="button" data-query="${escapeHtml(chip.query)}">${escapeHtml(chip.label)}</button>`
                       )
                       .join("")}
                   </div>`
                 : ""
             }
 
-            <div class="messages-area gk-scrollbar flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-3" id="gk-messages" aria-live="polite" aria-busy="false">
+            <div class="messages-area gk-scrollbar flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-3.5" id="gk-messages" aria-live="polite" aria-busy="false">
               <div class="msg-row msg-assistant flex max-w-[92%] self-start">
                 <div class="flex items-end gap-2">
-                  <span class="assistant-avatar grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--gk-surface-hover)] text-[var(--gk-accent)]" aria-hidden="true">${icon.chat}</span>
-                  <div class="${assistantBubbleClasses}">${escapeHtml(this.getGreeting())}</div>
+                  ${this.renderAssistantAvatar("message")}
+                  <div class="${assistantBubbleClasses} border border-white/[0.06]">${escapeHtml(this.getGreeting())}</div>
                 </div>
               </div>
             </div>
@@ -586,15 +749,23 @@ export class GuideKitWidgetElement extends HTMLElement {
               </div>
             </form>
           </section>
+          </div>
         `
         }
       </div>
     `;
 
+    this.cleanupDragListeners?.();
+    this.cleanupDragListeners = null;
+
     if (!this.isOpen) {
       this.shadow.querySelector("#gk-launcher")?.addEventListener("click", () => this.open());
       this.shadow.querySelector("#gk-stop-tour-compact")?.addEventListener("click", () => this.stopTour());
       return;
+    }
+
+    if (isDraggable) {
+      this.attachDragControls();
     }
 
     const panel = this.shadow.querySelector(".chat-panel");
@@ -633,11 +804,118 @@ export class GuideKitWidgetElement extends HTMLElement {
     form?.addEventListener("submit", (event) => {
       event.preventDefault();
       const value = input?.value.trim();
-      if (!value || this.isSending) return;
+      if (!input || !value || this.isSending) return;
       input.value = "";
       if (sendButton) sendButton.disabled = true;
       void this.handleSend(value);
     });
+  }
+
+  private clampAndApplyDragOffset(rawX: number, rawY: number, animate = false) {
+    const shell = this.shadow.querySelector<HTMLElement>(".chat-panel-shell");
+    if (!shell) return;
+
+    const rect = shell.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const margin = 12;
+
+    let nextX = rawX;
+    let nextY = rawY;
+    if (rect.width > 0 && rect.height > 0) {
+      const baseLeft = rect.left - this.dragOffset.x;
+      const baseTop = rect.top - this.dragOffset.y;
+      const minX = margin - baseLeft;
+      const maxX = Math.max(minX, vw - margin - rect.width - baseLeft);
+      const minY = margin - baseTop;
+      const maxY = Math.max(minY, vh - margin - rect.height - baseTop);
+      nextX = Math.round(Math.min(maxX, Math.max(minX, rawX)));
+      nextY = Math.round(Math.min(maxY, Math.max(minY, rawY)));
+    } else {
+      nextX = Math.round(rawX);
+      nextY = Math.round(rawY);
+    }
+
+    this.dragOffset = { x: nextX, y: nextY };
+    if (animate && !this.prefersReducedMotion()) {
+      shell.classList.add("is-resetting");
+      window.setTimeout(() => shell.classList.remove("is-resetting"), 220);
+    }
+    shell.style.transform = `translate3d(${nextX}px, ${nextY}px, 0)`;
+  }
+
+  private resetDragPosition() {
+    this.clampAndApplyDragOffset(0, 0, true);
+  }
+
+  private attachDragControls() {
+    const shell = this.shadow.querySelector<HTMLElement>(".chat-panel-shell");
+    const dragHeader = this.shadow.querySelector<HTMLElement>("#gk-drag-header");
+    const dragHandle = this.shadow.querySelector<HTMLButtonElement>("#gk-drag-handle");
+    if (!shell || !dragHeader) return;
+
+    const startDrag = (event: PointerEvent) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("button:not(#gk-drag-handle), a, input, select")) return;
+
+      event.preventDefault();
+      shell.classList.remove("is-resetting");
+      shell.classList.add("is-dragging");
+
+      const startX = event.clientX ?? 0;
+      const startY = event.clientY ?? 0;
+      const originOffset = { ...this.dragOffset };
+
+      const onMove = (moveEvent: PointerEvent) => {
+        const dx = (moveEvent.clientX ?? startX) - startX;
+        const dy = (moveEvent.clientY ?? startY) - startY;
+        this.clampAndApplyDragOffset(originOffset.x + dx, originOffset.y + dy);
+      };
+
+      const endDrag = () => {
+        shell.classList.remove("is-dragging");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", endDrag);
+        window.removeEventListener("pointercancel", endDrag);
+        this.cleanupDragListeners = null;
+      };
+
+      this.cleanupDragListeners = endDrag;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", endDrag);
+      window.addEventListener("pointercancel", endDrag);
+    };
+
+    const onDoubleClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("button:not(#gk-drag-handle), a, input, select")) return;
+      this.resetDragPosition();
+    };
+
+    const onHandleKeyDown = (event: KeyboardEvent) => {
+      const step = event.shiftKey ? 64 : 24;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        this.clampAndApplyDragOffset(this.dragOffset.x - step, this.dragOffset.y);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        this.clampAndApplyDragOffset(this.dragOffset.x + step, this.dragOffset.y);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        this.clampAndApplyDragOffset(this.dragOffset.x, this.dragOffset.y - step);
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        this.clampAndApplyDragOffset(this.dragOffset.x, this.dragOffset.y + step);
+      } else if (event.key === "Home" || event.key === "0") {
+        event.preventDefault();
+        this.resetDragPosition();
+      }
+    };
+
+    dragHeader.addEventListener("pointerdown", startDrag as EventListener);
+    dragHeader.addEventListener("dblclick", onDoubleClick as EventListener);
+    dragHandle?.addEventListener("keydown", onHandleKeyDown);
   }
 
   private setComposerBusy(isBusy: boolean) {
@@ -665,7 +943,7 @@ export class GuideKitWidgetElement extends HTMLElement {
     const loadRow = document.createElement("div");
     loadRow.className = "msg-row msg-assistant flex max-w-[92%] flex-col self-start";
     loadRow.id = "gk-loader-row";
-    loadRow.innerHTML = `<div class="flex items-end gap-2"><span class="assistant-avatar grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--gk-surface-hover)] text-[var(--gk-accent)]" aria-hidden="true">${icon.chat}</span><div class="min-w-[92px] rounded-[20px] rounded-bl-md bg-[var(--gk-surface)] px-4 py-3 text-[13px] leading-5 text-[var(--gk-muted)]" role="status">Thinking…</div></div>`;
+    loadRow.innerHTML = `<div class="flex items-end gap-2">${this.renderAssistantAvatar("message")}<div class="min-w-[92px] rounded-[20px] rounded-bl-md border border-white/[0.06] bg-[var(--gk-surface)] px-4 py-3 text-[13px] leading-5 text-[var(--gk-muted)]" role="status">Thinking…</div></div>`;
     stream.appendChild(loadRow);
     stream.scrollTop = stream.scrollHeight;
 
