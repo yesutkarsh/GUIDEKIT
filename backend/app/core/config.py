@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Annotated
 
@@ -112,6 +113,29 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return value.strip().lower()
         return value
+
+    @model_validator(mode="after")
+    def _apply_vercel_runtime_urls(self) -> Settings:
+        """Infer public dashboard origin and CORS/Clerk parties from Vercel system env."""
+        vercel_hosts = [
+            os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip(),
+            os.environ.get("VERCEL_URL", "").strip(),
+        ]
+        vercel_origins = [
+            f"https://{host.removeprefix('https://').removeprefix('http://').rstrip('/')}"
+            for host in vercel_hosts
+            if host
+        ]
+        if self.dashboard_url == "http://localhost:3000" and vercel_origins:
+            self.dashboard_url = vercel_origins[0]
+
+        dashboard_origin = self.dashboard_url.rstrip("/")
+        for origin in [*vercel_origins, *( [dashboard_origin] if os.environ.get("VERCEL") else [] )]:
+            if origin not in self.cors_origins:
+                self.cors_origins.append(origin)
+            if origin not in self.clerk_authorized_parties:
+                self.clerk_authorized_parties.append(origin)
+        return self
 
     @model_validator(mode="after")
     def _validate_security(self) -> Settings:

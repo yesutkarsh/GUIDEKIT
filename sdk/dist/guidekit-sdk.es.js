@@ -382,7 +382,7 @@ class ot {
     }
   }
   render(i) {
-    var C, P, D, z;
+    var C, P, D, U;
     if (!this.rootEl || !this.currentElement || !this.currentStep) return;
     const t = this.currentElement.getBoundingClientRect(), e = 6, r = Math.max(0, t.left - e), a = Math.max(0, t.top - e), s = t.width + e * 2, n = t.height + e * 2, l = 8, d = window.innerWidth, c = window.innerHeight, u = `M 0,0 L ${d},0 L ${d},${c} L 0,${c} Z M ${r + l},${a} L ${r + s - l},${a} Q ${r + s},${a} ${r + s},${a + l} L ${r + s},${a + n - l} Q ${r + s},${a + n} ${r + s - l},${a + n} L ${r + l},${a + n} Q ${r},${a + n} ${r},${a + n - l} L ${r},${a + l} Q ${r},${a} ${r + l},${a} Z`, h = this.getTierBadge(this.currentTier), f = this.currentStep.content || {}, g = f[this.locale] || f.en || {}, w = g.title || this.currentStep.guide_id || "Step", b = g.description || "", y = this.currentStep.execution_index <= 1, T = this.currentStep.execution_index >= i;
     this.rootEl.innerHTML = `
@@ -417,7 +417,7 @@ class ot {
     }), (D = this.rootEl.querySelector("#gk-btn-close")) == null || D.addEventListener("click", () => {
       var A;
       return (A = this.callbacks) == null ? void 0 : A.onClose();
-    }), (z = this.rootEl.querySelector("#gk-btn-tts")) == null || z.addEventListener("click", () => this.speak(w, b));
+    }), (U = this.rootEl.querySelector("#gk-btn-tts")) == null || U.addEventListener("click", () => this.speak(w, b));
   }
   positionCard(i, t) {
     let s = t.bottom + 12, n = t.left;
@@ -1086,11 +1086,11 @@ class xt extends HTMLElement {
     (e = this.callbacks) == null || e.onStopTour(), this.activeTourTitle && (this.activeTourTitle = null, this.render()), this.isOpen && t && this.addAssistantMessage("Tour stopped. You can ask me anything else about this page.");
   }
   render() {
-    var y, T, E, C, P, D, z, A, N;
+    var y, T, E, C, P, D, U, A, N;
     const t = this.getProjectName(), e = ((y = this.manifest) == null ? void 0 : y.supported_locales) || [this.locale], r = this.options.showLocaleControl && e.length > 1, s = this.options.showSuggestions ? this.options.suggestions && this.options.suggestions.length > 0 ? this.options.suggestions.slice(0, this.options.maxSuggestions) : (((T = this.manifest) == null ? void 0 : T.features) || []).slice(0, this.options.maxSuggestions).map((v) => {
       var H, V, F, Q, G;
-      const S = ((V = (H = v.content) == null ? void 0 : H[this.locale]) == null ? void 0 : V.title) || ((Q = (F = v.content) == null ? void 0 : F.en) == null ? void 0 : Q.title) || v.slug, U = ((G = v.example_queries) == null ? void 0 : G[0]) || `How do I ${S}?`;
-      return { label: S, query: U };
+      const S = ((V = (H = v.content) == null ? void 0 : H[this.locale]) == null ? void 0 : V.title) || ((Q = (F = v.content) == null ? void 0 : F.en) == null ? void 0 : Q.title) || v.slug, z = ((G = v.example_queries) == null ? void 0 : G[0]) || `How do I ${S}?`;
+      return { label: S, query: z };
     }) : [], n = this.options.mascot !== "none" ? K[this.options.mascot] : null, l = wt[this.options.mascotSize], d = n ? Math.round(n.width * l.scale) : 0, c = n ? Math.round(n.bodyHeight * l.scale) : 0, u = n ? Math.max(5, Math.round(n.pawsHeight * l.scale)) : 0, h = this.options.draggable;
     if (this.shadow.innerHTML = `
       <style>${gt}</style>
@@ -1228,12 +1228,12 @@ class xt extends HTMLElement {
     const f = this.shadow.querySelector(".chat-panel");
     f == null || f.addEventListener("keydown", (v) => {
       v.key === "Escape" && this.close();
-    }), (D = this.shadow.querySelector("#gk-minimize-chat")) == null || D.addEventListener("click", () => this.close()), (z = this.shadow.querySelector("#gk-stop-tour")) == null || z.addEventListener("click", () => this.stopTour()), (A = this.shadow.querySelector("#gk-toggle-tts")) == null || A.addEventListener("click", () => {
+    }), (D = this.shadow.querySelector("#gk-minimize-chat")) == null || D.addEventListener("click", () => this.close()), (U = this.shadow.querySelector("#gk-stop-tour")) == null || U.addEventListener("click", () => this.stopTour()), (A = this.shadow.querySelector("#gk-toggle-tts")) == null || A.addEventListener("click", () => {
       this.ttsEnabled = !this.ttsEnabled, this.render();
     }), (N = this.shadow.querySelector("#gk-toggle-locale")) == null || N.addEventListener("click", () => {
-      var U;
+      var z;
       const v = e.indexOf(this.locale), S = e[(v + 1) % e.length] || e[0];
-      this.locale = S, (U = this.callbacks) == null || U.onLocaleChange(S), this.render();
+      this.locale = S, (z = this.callbacks) == null || z.onLocaleChange(S), this.render();
     }), this.shadow.querySelectorAll(".chip").forEach((v) => {
       v.addEventListener("click", () => {
         const S = v.dataset.query;
@@ -1420,16 +1420,23 @@ class qt {
    */
   discoverConfig(i) {
     var a;
-    let t = (i == null ? void 0 : i.apiKey) || "", e = (i == null ? void 0 : i.apiUrl) || "http://127.0.0.1:8000/api/v1", r = (i == null ? void 0 : i.locale) || "en";
+    let t = (i == null ? void 0 : i.apiKey) || "", e = (i == null ? void 0 : i.apiUrl) || "", r = (i == null ? void 0 : i.locale) || "en";
     if (typeof document < "u") {
       const s = document.querySelector("script[data-guidekit-key]");
-      s && (t = t || s.getAttribute("data-guidekit-key") || "", e = s.getAttribute("data-api-url") || e, r = s.getAttribute("data-locale") || r);
+      if (s) {
+        if (t = t || s.getAttribute("data-guidekit-key") || "", e = e || s.getAttribute("data-api-url") || "", !e && s.src)
+          try {
+            e = `${new URL(s.src, window.location.href).origin}/api/v1`;
+          } catch {
+          }
+        r = s.getAttribute("data-locale") || r;
+      }
     }
     if (typeof window < "u") {
       const s = window.GUIDEKIT_CONFIG;
-      s && (t = t || s.apiKey, e = s.apiUrl || e, r = s.locale || r);
+      s && (t = t || s.apiKey, e = e || s.apiUrl || "", r = s.locale || r);
     }
-    return {
+    return e = e || "http://127.0.0.1:8000/api/v1", {
       apiKey: t,
       apiUrl: e,
       locale: r,

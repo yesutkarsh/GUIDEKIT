@@ -7,7 +7,7 @@ import { Button } from '@heroui/react/button'
 import { toast } from '@heroui/react/toast'
 import { AlertCircle, Check, ChevronDown, ChevronRight, Code2, Globe, KeyRound, Package, RefreshCw, RotateCw, Terminal } from 'lucide-react'
 import { api } from '@/lib/api'
-import { GUIDEKIT_PACKAGE_NAME, GUIDEKIT_SCRIPT_URL, originEnvironment } from '@/lib/guidekitInstall'
+import { GUIDEKIT_PACKAGE_NAME, GUIDEKIT_SCRIPT_URL, originEnvironment, resolveClientScriptUrl } from '@/lib/guidekitInstall'
 import type { ApiKey, Project, ProjectOrigin } from '@/lib/types'
 import { CopyButton } from '@/components/ui/CopyButton'
 import { CodeEditor } from '@/components/ui/CodeEditor'
@@ -119,9 +119,9 @@ void GuideKit.init({
 })` }
 }
 
-export function scriptSnippet(key: string, locale: string): string {
+export function scriptSnippet(key: string, locale: string, scriptUrl = GUIDEKIT_SCRIPT_URL): string {
   return `<script
-  src="${GUIDEKIT_SCRIPT_URL}"
+  src="${scriptUrl}"
   data-guidekit-key="${key}"
   data-locale="${locale}"
   defer
@@ -143,6 +143,11 @@ export function InstallTab({ project }: InstallTabProps) {
   const [keys, setKeys] = useState<ApiKey[]>([])
   const [origins, setOrigins] = useState<ProjectOrigin[]>([])
   const [loading, setLoading] = useState(true)
+  const [scriptUrl, setScriptUrl] = useState(GUIDEKIT_SCRIPT_URL)
+
+  useEffect(() => {
+    setScriptUrl(resolveClientScriptUrl())
+  }, [])
   const [loadError, setLoadError] = useState('')
   const [creatingKey, setCreatingKey] = useState(false)
   const [creatingSecret, setCreatingSecret] = useState(false)
@@ -272,7 +277,7 @@ export function InstallTab({ project }: InstallTabProps) {
         <CodeBlock code={packageCommands[packageManager]} file="Terminal" />
         <CodeBlock code={environmentSnippet(framework, snippetKey)} file="Environment file" />
         <CodeBlock code={npmSetup.code} file={npmSetup.file} />
-      </div> : <div className={styles.codeFlow} role="tabpanel"><p className={styles.methodNote}>Paste this before the closing <code>&lt;/body&gt;</code> tag.</p><CodeBlock code={scriptSnippet(snippetKey, project.default_locale)} file="index.html" /></div>}
+      </div> : <div className={styles.codeFlow} role="tabpanel"><p className={styles.methodNote}>Paste this before the closing <code>&lt;/body&gt;</code> tag.</p><CodeBlock code={scriptSnippet(snippetKey, project.default_locale, scriptUrl)} file="index.html" /></div>}
     </section>
 
     <details className={`${styles.details} ${styles.advancedKeys}`}>

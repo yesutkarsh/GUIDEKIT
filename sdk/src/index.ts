@@ -125,7 +125,7 @@ export class GuideKitSDK {
    */
   private discoverConfig(userConfig?: Partial<GuideKitConfig>): GuideKitConfig {
     let apiKey = userConfig?.apiKey || "";
-    let apiUrl = userConfig?.apiUrl || __GUIDEKIT_DEFAULT_API_URL__;
+    let apiUrl = userConfig?.apiUrl || "";
     let locale = userConfig?.locale || "en";
 
     if (typeof document !== "undefined") {
@@ -133,7 +133,14 @@ export class GuideKitSDK {
       const script = document.querySelector<HTMLScriptElement>("script[data-guidekit-key]");
       if (script) {
         apiKey = apiKey || script.getAttribute("data-guidekit-key") || "";
-        apiUrl = script.getAttribute("data-api-url") || apiUrl;
+        apiUrl = apiUrl || script.getAttribute("data-api-url") || "";
+        if (!apiUrl && script.src) {
+          try {
+            apiUrl = `${new URL(script.src, window.location.href).origin}/api/v1`;
+          } catch {
+            // Fall through to global/default API URL
+          }
+        }
         locale = script.getAttribute("data-locale") || locale;
       }
     }
@@ -143,10 +150,12 @@ export class GuideKitSDK {
       const g = (window as any).GUIDEKIT_CONFIG;
       if (g) {
         apiKey = apiKey || g.apiKey;
-        apiUrl = g.apiUrl || apiUrl;
+        apiUrl = apiUrl || g.apiUrl || "";
         locale = g.locale || locale;
       }
     }
+
+    apiUrl = apiUrl || __GUIDEKIT_DEFAULT_API_URL__;
 
     return {
       apiKey,

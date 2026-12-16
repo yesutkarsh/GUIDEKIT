@@ -9,10 +9,13 @@ configured ``DATABASE_URL``.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urljoin
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -105,7 +108,27 @@ def create_app() -> FastAPI:
 
     @app.get("/sdk/guidekit-sdk.js", tags=["sdk"], summary="Serve GuideKit Universal Web SDK bundle")
     async def serve_sdk() -> Response:
-        # Check sdk/dist then frontend/public/sdk
+        sdk_headers = {
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "public, max-age=3600",
+        }
+        sdk_service_url = os.environ.get("SDK_URL", "").strip()
+        if sdk_service_url:
+            base = f"{sdk_service_url.rstrip('/')}/"
+            try:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    for rel_path in ("guidekit-sdk.iife.js", "dist/guidekit-sdk.iife.js"):
+                        upstream = await client.get(urljoin(base, rel_path))
+                        if upstream.status_code == 200 and upstream.text:
+                            return Response(
+                                content=upstream.text,
+                                media_type="application/javascript",
+                                headers=sdk_headers,
+                            )
+            except httpx.HTTPError:
+                logger.warning("Failed fetching SDK bundle from SDK_URL; trying local fallback.")
+
+        # Local development fallback when running without the internal SDK service
         candidates = [
             Path(__file__).resolve().parents[2] / "sdk" / "dist" / "guidekit-sdk.iife.js",
             Path(__file__).resolve().parents[2] / "frontend" / "public" / "sdk" / "guidekit-sdk.js",
@@ -116,10 +139,7 @@ def create_app() -> FastAPI:
                 return Response(
                     content=content,
                     media_type="application/javascript",
-                    headers={
-                        "Access-Control-Allow-Origin": "*",
-                        "Cache-Control": "public, max-age=3600",
-                    },
+                    headers=sdk_headers,
                 )
         return Response(
             content="/* GuideKit SDK bundle not found. Run npm run build in sdk/ */",

@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, Check, Copy } from 'lucide-react'
-import { GUIDEKIT_PACKAGE_NAME, GUIDEKIT_SCRIPT_URL } from '@/lib/guidekitInstall'
+import { GUIDEKIT_PACKAGE_NAME, GUIDEKIT_SCRIPT_URL, resolveClientScriptUrl } from '@/lib/guidekitInstall'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { useLandingTheme } from './LandingTheme'
 import styles from './Landing.module.css'
@@ -30,20 +30,21 @@ function VueIcon() {
   )
 }
 
-const SNIPPETS: StackSnippet[] = [
-  {
-    id: 'script',
-    label: 'Script',
-    file: 'index.html',
-    language: 'html',
-    iconSrc: '/images/stacks/js.png',
-    code: `<script
-  src="${GUIDEKIT_SCRIPT_URL}"
+function buildSnippets(scriptUrl: string): StackSnippet[] {
+  return [
+    {
+      id: 'script',
+      label: 'Script',
+      file: 'index.html',
+      language: 'html',
+      iconSrc: '/images/stacks/js.png',
+      code: `<script
+  src="${scriptUrl}"
   data-guidekit-key="gk_pk_live_YOUR_KEY"
   data-locale="en"
   defer
 ></script>`,
-  },
+    },
   {
     id: 'nextjs',
     label: 'Next.js',
@@ -114,15 +115,22 @@ void GuideKit.init({
   apiKey: import.meta.env.VITE_GUIDEKIT_KEY,
   locale: 'en',
 })`,
-  },
-]
+    },
+  ]
+}
 
 export function IntegrationPreview() {
   const { resolvedTheme } = useLandingTheme()
   const [selectedId, setSelectedId] = useState<StackId>('script')
   const [copied, setCopied] = useState(false)
+  const [scriptUrl, setScriptUrl] = useState(GUIDEKIT_SCRIPT_URL)
 
-  const current = SNIPPETS.find((item) => item.id === selectedId) ?? SNIPPETS[0]
+  useEffect(() => {
+    setScriptUrl(resolveClientScriptUrl())
+  }, [])
+
+  const snippets = useMemo(() => buildSnippets(scriptUrl), [scriptUrl])
+  const current = snippets.find((item) => item.id === selectedId) ?? snippets[0]
 
   const handleCopy = async () => {
     try {
@@ -139,9 +147,9 @@ export function IntegrationPreview() {
     event.preventDefault()
     const nextIndex =
       event.key === 'ArrowRight'
-        ? (index + 1) % SNIPPETS.length
-        : (index - 1 + SNIPPETS.length) % SNIPPETS.length
-    setSelectedId(SNIPPETS[nextIndex].id)
+        ? (index + 1) % snippets.length
+        : (index - 1 + snippets.length) % snippets.length
+    setSelectedId(snippets[nextIndex].id)
   }
 
   return (
@@ -170,7 +178,7 @@ export function IntegrationPreview() {
             aria-label="Choose framework integration snippet"
             className="flex flex-wrap items-center gap-1"
           >
-            {SNIPPETS.map((snippet, idx) => {
+            {snippets.map((snippet, idx) => {
               const isSelected = snippet.id === selectedId
               return (
                 <button

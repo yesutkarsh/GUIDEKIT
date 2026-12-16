@@ -1,11 +1,11 @@
 'use client'
 
 import '@fontsource-variable/schibsted-grotesk'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Check, ChevronDown, ChevronRight, Copy, Package, Search, Terminal } from 'lucide-react'
-import { GUIDEKIT_PACKAGE_NAME, GUIDEKIT_SCRIPT_URL } from '@/lib/guidekitInstall'
+import { GUIDEKIT_PACKAGE_NAME, GUIDEKIT_SCRIPT_URL, resolveClientScriptUrl } from '@/lib/guidekitInstall'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { PublicNav } from '@/components/landing/LandingNav'
 import { LandingThemeProvider, useLandingTheme } from '@/components/landing/LandingTheme'
@@ -160,6 +160,12 @@ function Step({ number, title, children }: { number: number; title: string; chil
 function DocsContent() {
   const [query, setQuery] = useState('')
   const [framework, setFramework] = useState<DocsFramework>('nextjs')
+  const [scriptUrl, setScriptUrl] = useState(GUIDEKIT_SCRIPT_URL)
+
+  useEffect(() => {
+    setScriptUrl(resolveClientScriptUrl())
+  }, [])
+
   const normalizedQuery = query.trim().toLowerCase()
   const filteredSections = useMemo(
     () =>
@@ -170,7 +176,7 @@ function DocsContent() {
   )
   const selectedExample = frameworkExamples[framework]
   const scriptCode = `<script
-  src="${GUIDEKIT_SCRIPT_URL}"
+  src="${scriptUrl}"
   data-guidekit-key="gk_pk_live_YOUR_KEY"
   data-locale="en"
   defer
